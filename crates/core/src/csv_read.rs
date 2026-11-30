@@ -87,7 +87,7 @@ pub fn utf16_without_bom(bytes: &[u8]) -> Option<&'static encoding_rs::Encoding>
     } else {
         return None;
     };
-    let control = sample.chunks_exact(2).any(|pair| {
+    let control = sample.as_chunks::<2>().0.iter().any(|pair| {
         pair[1 - low] == 0 && pair[low] < 0x20 && !matches!(pair[low], b'\t' | b'\n' | b'\r')
     });
     (!control).then_some(encoding)
