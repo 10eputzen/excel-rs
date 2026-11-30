@@ -1,6 +1,6 @@
 /**
  * Checks a sheet against a schema: finds the columns by their header, converts
- * every cell to the column type and collects errors with German messages, so
+ * every cell to the column type and collects errors with messages for the user, so
  * an app can show a preview before it writes anything.
  */
 import { ExcelError } from './common';
@@ -78,7 +78,7 @@ export interface SchemaError {
   /** Cell address such as `B7`; missing for `MISSING_COLUMN`. */
   cell?: string;
   code: SchemaErrorCode;
-  /** German message for the user. */
+  /** Message for the user, in German or, with `locale: 'en'`, in English. */
   message: string;
 }
 
@@ -99,12 +99,84 @@ export interface SchemaResult<S extends Schema> {
 }
 
 const TYPES: readonly ColumnType[] = ['string', 'number', 'integer', 'date', 'boolean'];
-const NOT_A: Record<ColumnType, string> = {
-  string: 'kein Text',
-  number: 'keine Zahl',
-  integer: 'keine ganze Zahl',
-  date: 'kein gültiges Datum',
-  boolean: 'kein Ja/Nein-Wert',
+
+/** Language of the messages in `errors`. */
+export type Locale = 'de' | 'en';
+export const LOCALES: readonly Locale[] = ['de', 'en'];
+
+/** `2025-12-31`, and ` 14:30` if the time is not midnight. Never throws, unlike `toISOString`. */
+function isoDate(d: Date): string {
+  const p = (n: number, width = 2) => String(n).padStart(width, '0');
+  const day = `${p(d.getUTCFullYear(), 4)}-${p(d.getUTCMonth() + 1)}-${p(d.getUTCDate())}`;
+  return d.getTime() % 86_400_000 === 0 ? day : `${day} ${p(d.getUTCHours())}:${p(d.getUTCMinutes())}`;
+}
+
+/** The message texts of one language. `q` puts a name or value in quotes. */
+interface Texts {
+  q: (s: string) => string;
+  missing: (column: string) => string;
+  empty: (column: string) => string;
+  notA: Record<ColumnType, string>;
+  shorter: (n: string) => string;
+  longer: (n: string) => string;
+  before: (date: string) => string;
+  after: (date: string) => string;
+  less: (n: string) => string;
+  greater: (n: string) => string;
+  pattern: string;
+  notAllowed: (list: string) => string;
+  number: (n: number) => string;
+  date: (d: Date) => string;
+  bool: (b: boolean) => string;
+}
+
+const TEXTS: Record<Locale, Texts> = {
+  de: {
+    q: (s) => `„${s}“`,
+    missing: (c) => `Die Spalte ${c} fehlt.`,
+    empty: (c) => `${c} darf nicht leer sein.`,
+    notA: {
+      string: 'ist kein Text',
+      number: 'ist keine Zahl',
+      integer: 'ist keine ganze Zahl',
+      date: 'ist kein gültiges Datum',
+      boolean: 'ist kein Ja/Nein-Wert',
+    },
+    shorter: (n) => `ist kürzer als ${n} Zeichen`,
+    longer: (n) => `ist länger als ${n} Zeichen`,
+    before: (d) => `liegt vor dem ${d}`,
+    after: (d) => `liegt nach dem ${d}`,
+    less: (n) => `ist kleiner als ${n}`,
+    greater: (n) => `ist größer als ${n}`,
+    pattern: 'hat nicht das erwartete Format',
+    notAllowed: (list) => `ist nicht erlaubt (erlaubt: ${list})`,
+    number: formatNumber,
+    date: formatDate,
+    bool: (b) => (b ? 'WAHR' : 'FALSCH'),
+  },
+  en: {
+    q: (s) => `"${s}"`,
+    missing: (c) => `Column ${c} is missing.`,
+    empty: (c) => `${c} must not be empty.`,
+    notA: {
+      string: 'is not text',
+      number: 'is not a number',
+      integer: 'is not a whole number',
+      date: 'is not a valid date',
+      boolean: 'is not a yes/no value',
+    },
+    shorter: (n) => `is shorter than ${n} characters`,
+    longer: (n) => `is longer than ${n} characters`,
+    before: (d) => `is before ${d}`,
+    after: (d) => `is after ${d}`,
+    less: (n) => `is less than ${n}`,
+    greater: (n) => `is greater than ${n}`,
+    pattern: 'does not have the expected format',
+    notAllowed: (list) => `is not allowed (allowed: ${list})`,
+    number: String,
+    date: isoDate,
+    bool: (b) => (b ? 'TRUE' : 'FALSE'),
+  },
 };
 
 /** Throws INVALID_INPUT for a schema that cannot be applied. */
@@ -139,7 +211,14 @@ export function validateSchema(schema: unknown): asserts schema is Schema {
 }
 
 /** Applies a validated schema to sheet rows; `headerRow` is the Excel row number of the header. */
-export function applySchema<S extends Schema>(rows: Cell[][], schema: S, maxErrors: number, headerRow = 1): SchemaResult<S> {
+export function applySchema<S extends Schema>(
+  rows: Cell[][],
+  schema: S,
+  maxErrors: number,
+  headerRow = 1,
+  locale: Locale = 'de',
+): SchemaResult<S> {
+  const t = TEXTS[locale];
   const result: SchemaResult<S> = { rows: [], rowNumbers: [], errors: [], errorsTruncated: false, rowCount: 0 };
   const report = (e: SchemaError) => {
     if (result.errors.length < maxErrors) result.errors.push(e);
@@ -151,7 +230,7 @@ export function applySchema<S extends Schema>(rows: Cell[][], schema: S, maxErro
     const rule = schema[key]!;
     if (index === -1 && rule.required) {
       missing = true;
-      report({ row: headerRow, column: rule.header, code: 'MISSING_COLUMN', message: `Die Spalte „${rule.header}“ fehlt.` });
+      report({ row: headerRow, column: rule.header, code: 'MISSING_COLUMN', message: t.missing(t.q(rule.header)) });
     }
   }
   if (missing) return result;
@@ -165,7 +244,7 @@ export function applySchema<S extends Schema>(rows: Cell[][], schema: S, maxErro
     for (const [key, index] of columns) {
       const rule = schema[key]!;
       const cell = index === -1 ? null : (cells[index] ?? null);
-      const checked = checkCell(cell, rule, key);
+      const checked = checkCell(cell, rule, key, t);
       if ('value' in checked) {
         row[key] = checked.value;
       } else {
@@ -194,36 +273,36 @@ type Failure = { code: SchemaErrorCode; message: string };
 type Checked = { value: unknown } | Failure;
 
 /** The converted value, or the reason the cell is rejected. */
-function checkCell(cell: Cell, rule: AnyColumnRule, key: string): Checked {
-  const name = `„${rule.header}“`;
+function checkCell(cell: Cell, rule: AnyColumnRule, key: string, t: Texts): Checked {
+  const name = t.q(rule.header);
   if (isEmpty(cell)) {
-    return rule.required ? fail('REQUIRED', `${name} darf nicht leer sein.`) : { value: null };
+    return rule.required ? fail('REQUIRED', t.empty(name)) : { value: null };
   }
   const type = rule.type ?? 'string';
   const value = convert(cell, type, rule.decimal ?? ',');
-  const shown = `„${shorten(display(cell))}“`;
-  if (value === undefined) return fail('INVALID_TYPE', `${name}: ${shown} ist ${NOT_A[type]}.`);
+  const shown = t.q(shorten(display(cell, t)));
+  if (value === undefined) return fail('INVALID_TYPE', `${name}: ${shown} ${t.notA[type]}.`);
 
   const size = type === 'string' ? (value as string).length : (value as number | Date).valueOf();
   if (rule.min !== undefined && size < rule.min.valueOf()) {
-    return fail('BELOW_MIN', `${name}: ${shown} ${outOfRange(type, 'min', rule.min)}.`);
+    return fail('BELOW_MIN', `${name}: ${shown} ${outOfRange(type, 'min', rule.min, t)}.`);
   }
   if (rule.max !== undefined && size > rule.max.valueOf()) {
-    return fail('ABOVE_MAX', `${name}: ${shown} ${outOfRange(type, 'max', rule.max)}.`);
+    return fail('ABOVE_MAX', `${name}: ${shown} ${outOfRange(type, 'max', rule.max, t)}.`);
   }
   if (rule.pattern !== undefined) {
     rule.pattern.lastIndex = 0;
     if (!rule.pattern.test(type === 'string' ? (value as string) : cellText(cell))) {
-      return fail('PATTERN', `${name}: ${shown} hat nicht das erwartete Format.`);
+      return fail('PATTERN', `${name}: ${shown} ${t.pattern}.`);
     }
   }
   let out = value;
   if (rule.values !== undefined) {
     const match = rule.values.find((a) => sameValue(a, value));
     if (match === undefined) {
-      const list = rule.values.slice(0, 10).map((a) => `„${display(a)}“`).join(', ');
+      const list = rule.values.slice(0, 10).map((a) => t.q(display(a, t))).join(', ');
       const more = rule.values.length > 10 ? ', …' : '';
-      return fail('NOT_ALLOWED', `${name}: ${shown} ist nicht erlaubt (erlaubt: ${list}${more}).`);
+      return fail('NOT_ALLOWED', `${name}: ${shown} ${t.notAllowed(list + more)}.`);
     }
     // Text matches are returned as listed; a number listed for a text column stays text.
     if (typeof match === typeof value) out = match;
@@ -242,10 +321,12 @@ function checkCell(cell: Cell, rule: AnyColumnRule, key: string): Checked {
 }
 
 /** „ist kleiner als 5“, „ist kürzer als 3 Zeichen“, „liegt vor dem 01.01.2025“. */
-function outOfRange(type: ColumnType, side: 'min' | 'max', bound: number | Date): string {
-  if (type === 'string') return `ist ${side === 'min' ? 'kürzer' : 'länger'} als ${formatNumber(Number(bound))} Zeichen`;
-  if (type === 'date') return `liegt ${side === 'min' ? 'vor dem' : 'nach dem'} ${formatDate(new Date(bound.valueOf()))}`;
-  return `ist ${side === 'min' ? 'kleiner' : 'größer'} als ${formatNumber(Number(bound))}`;
+function outOfRange(type: ColumnType, side: 'min' | 'max', bound: number | Date, t: Texts): string {
+  const min = side === 'min';
+  if (type === 'date') return (min ? t.before : t.after)(t.date(new Date(bound.valueOf())));
+  const n = t.number(Number(bound));
+  if (type === 'string') return (min ? t.shorter : t.longer)(n);
+  return (min ? t.less : t.greater)(n);
 }
 
 function convert(cell: Cell, type: ColumnType, decimal: ',' | '.'): unknown {
@@ -270,11 +351,11 @@ function sameValue(allowed: string | number | boolean, value: unknown): boolean 
   return allowed === value;
 }
 
-/** A value as the user knows it from the sheet: German numbers and dates. */
-function display(v: Cell): string {
-  if (typeof v === 'number') return formatNumber(v);
-  if (v instanceof Date) return formatDate(v);
-  if (typeof v === 'boolean') return v ? 'WAHR' : 'FALSCH';
+/** A value as the user knows it from the sheet, in the notation of the language. */
+function display(v: Cell, t: Texts): string {
+  if (typeof v === 'number') return t.number(v);
+  if (v instanceof Date) return t.date(v);
+  if (typeof v === 'boolean') return t.bool(v);
   return cellText(v);
 }
 

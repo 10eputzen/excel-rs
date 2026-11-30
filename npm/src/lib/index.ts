@@ -6,8 +6,8 @@ import { Worker } from 'node:worker_threads';
 import path from 'node:path';
 import { ExcelError, checkInput, parseSheet, readSheetWith, toExcelError, writeXlsxWith } from './common';
 import type { ReadOptions, SheetResult, SheetSpec, WasmApi } from './common';
-import { applySchema, validateSchema } from './schema';
-import type { Schema, SchemaResult } from './schema';
+import { LOCALES, applySchema, validateSchema } from './schema';
+import type { Locale, Schema, SchemaResult } from './schema';
 import type { WorkerReply } from './worker';
 
 export { ExcelError } from './common';
@@ -16,6 +16,7 @@ export type {
   AnyColumnRule,
   ColumnRule,
   ColumnType,
+  Locale,
   Schema,
   SchemaError,
   SchemaErrorCode,
@@ -31,6 +32,8 @@ export interface SchemaReadOptions<S extends Schema> extends ReadOptions {
   maxErrors?: number;
   /** Row that holds the headers, as Excel numbers it. Default 1; the rows above (e.g. a title) are ignored. */
   headerRow?: number;
+  /** Language of the error messages. Default `de`. With `en`, numbers and dates in messages are written `1.5` and `2025-12-31`. */
+  locale?: Locale;
 }
 
 let api: WasmApi | undefined;
@@ -53,19 +56,20 @@ export function readSheet(
   if (options === null || typeof options !== 'object' || !('schema' in options)) {
     return readSheetWith(load(), input, options);
   }
-  const { schema, maxErrors = 1000, headerRow = 1, ...readOptions } = options;
-  checkHeaderRow(headerRow);
+  const { schema, maxErrors = 1000, headerRow = 1, locale = 'de', ...readOptions } = options;
+  checkSchemaOptions(headerRow, locale);
   validateSchema(schema);
   if (!Number.isSafeInteger(maxErrors) || maxErrors < 0) {
     throw new ExcelError('INVALID_INPUT', 'maxErrors must be a non-negative integer');
   }
-  return applySchema(readSheetWith(load(), input, readOptions).rows, schema, maxErrors, headerRow);
+  return applySchema(readSheetWith(load(), input, readOptions).rows, schema, maxErrors, headerRow, locale);
 }
 
-function checkHeaderRow(headerRow: number): void {
+function checkSchemaOptions(headerRow: number, locale: Locale): void {
   if (!Number.isSafeInteger(headerRow) || headerRow < 1) {
     throw new ExcelError('INVALID_INPUT', 'headerRow must be a positive integer');
   }
+  if (!LOCALES.includes(locale)) throw new ExcelError('INVALID_INPUT', 'locale must be "de" or "en"');
 }
 
 /** Extra option of `readSheetAsync`. */
@@ -97,14 +101,14 @@ export async function readSheetAsync(
     throw new ExcelError('INVALID_INPUT', 'timeoutMs must be an integer from 0 to 2147483647');
   }
   if (!('schema' in rest)) return parseSheet(await readInWorker(checkInput(input, rest), rest, timeoutMs));
-  const { schema, maxErrors = 1000, headerRow = 1, ...readOptions } = rest;
-  checkHeaderRow(headerRow);
+  const { schema, maxErrors = 1000, headerRow = 1, locale = 'de', ...readOptions } = rest;
+  checkSchemaOptions(headerRow, locale);
   validateSchema(schema);
   if (!Number.isSafeInteger(maxErrors) || maxErrors < 0) {
     throw new ExcelError('INVALID_INPUT', 'maxErrors must be a non-negative integer');
   }
   const json = await readInWorker(checkInput(input, readOptions), readOptions, timeoutMs);
-  return applySchema(parseSheet(json).rows, schema, maxErrors, headerRow);
+  return applySchema(parseSheet(json).rows, schema, maxErrors, headerRow, locale);
 }
 
 /** Runs the reader in a worker thread and resolves with its JSON result. */
