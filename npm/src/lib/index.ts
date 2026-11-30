@@ -25,10 +25,12 @@ export type {
 
 /** Options of `readSheet` with a schema. */
 export interface SchemaReadOptions<S extends Schema> extends ReadOptions {
-  /** Columns to read, found by their header in the first row. */
+  /** Columns to read, found by their header in the header row. */
   schema: S;
   /** Errors to collect at most. Default 1,000. */
   maxErrors?: number;
+  /** Row that holds the headers, as Excel numbers it. Default 1; the rows above (e.g. a title) are ignored. */
+  headerRow?: number;
 }
 
 let api: WasmApi | undefined;
@@ -51,12 +53,19 @@ export function readSheet(
   if (options === null || typeof options !== 'object' || !('schema' in options)) {
     return readSheetWith(load(), input, options);
   }
-  const { schema, maxErrors = 1000, ...readOptions } = options;
+  const { schema, maxErrors = 1000, headerRow = 1, ...readOptions } = options;
+  checkHeaderRow(headerRow);
   validateSchema(schema);
   if (!Number.isSafeInteger(maxErrors) || maxErrors < 0) {
     throw new ExcelError('INVALID_INPUT', 'maxErrors must be a non-negative integer');
   }
-  return applySchema(readSheetWith(load(), input, readOptions).rows, schema, maxErrors);
+  return applySchema(readSheetWith(load(), input, readOptions).rows, schema, maxErrors, headerRow);
+}
+
+function checkHeaderRow(headerRow: number): void {
+  if (!Number.isSafeInteger(headerRow) || headerRow < 1) {
+    throw new ExcelError('INVALID_INPUT', 'headerRow must be a positive integer');
+  }
 }
 
 /** Extra option of `readSheetAsync`. */
@@ -88,13 +97,14 @@ export async function readSheetAsync(
     throw new ExcelError('INVALID_INPUT', 'timeoutMs must be an integer from 0 to 2147483647');
   }
   if (!('schema' in rest)) return parseSheet(await readInWorker(checkInput(input, rest), rest, timeoutMs));
-  const { schema, maxErrors = 1000, ...readOptions } = rest;
+  const { schema, maxErrors = 1000, headerRow = 1, ...readOptions } = rest;
+  checkHeaderRow(headerRow);
   validateSchema(schema);
   if (!Number.isSafeInteger(maxErrors) || maxErrors < 0) {
     throw new ExcelError('INVALID_INPUT', 'maxErrors must be a non-negative integer');
   }
   const json = await readInWorker(checkInput(input, readOptions), readOptions, timeoutMs);
-  return applySchema(parseSheet(json).rows, schema, maxErrors);
+  return applySchema(parseSheet(json).rows, schema, maxErrors, headerRow);
 }
 
 /** Runs the reader in a worker thread and resolves with its JSON result. */

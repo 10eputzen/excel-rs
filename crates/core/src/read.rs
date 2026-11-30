@@ -1,6 +1,8 @@
 use std::io::Cursor;
 
-use calamine::{Data, DataRef, Ods, Range, Reader, Xls, Xlsb, Xlsx};
+use calamine::{
+    Data, DataRef, Ods, Range, Reader, Sheet, SheetType, SheetVisible, Xls, Xlsb, Xlsx,
+};
 
 use crate::csv_read::{read_csv, CsvOptions};
 use crate::detect::{check_zip_size, detect, Format};
@@ -132,7 +134,7 @@ where
     R::Error: std::fmt::Display,
 {
     let sheet_names = wb.sheet_names();
-    let sheet = select_sheet(&sheet_names, &opts.sheet)?;
+    let sheet = select_sheet(wb.sheets_metadata(), &opts.sheet)?;
     let range = wb.worksheet_range(&sheet).map_err(Error::corrupt)?;
     let rows = range_to_rows(&range, opts)?;
     Ok(SheetData {
@@ -147,7 +149,7 @@ where
 fn read_xlsx(bytes: &[u8], opts: &ReadOptions) -> Result<SheetData> {
     let mut wb = Xlsx::new(Cursor::new(bytes)).map_err(Error::corrupt)?;
     let sheet_names = wb.sheet_names();
-    let sheet = select_sheet(&sheet_names, &opts.sheet)?;
+    let sheet = select_sheet(wb.sheets_metadata(), &opts.sheet)?;
     let mut reader = wb.worksheet_cells_reader(&sheet).map_err(Error::corrupt)?;
     let mut grid = SparseGrid::new(opts);
     while let Some(cell) = reader.next_cell().map_err(Error::corrupt)? {
@@ -163,7 +165,7 @@ fn read_xlsx(bytes: &[u8], opts: &ReadOptions) -> Result<SheetData> {
 fn read_xlsb(bytes: &[u8], opts: &ReadOptions) -> Result<SheetData> {
     let mut wb = Xlsb::new(Cursor::new(bytes)).map_err(Error::corrupt)?;
     let sheet_names = wb.sheet_names();
-    let sheet = select_sheet(&sheet_names, &opts.sheet)?;
+    let sheet = select_sheet(wb.sheets_metadata(), &opts.sheet)?;
     let mut reader = wb.worksheet_cells_reader(&sheet).map_err(Error::corrupt)?;
     let mut grid = SparseGrid::new(opts);
     while let Some(cell) = reader.next_cell().map_err(Error::corrupt)? {
@@ -238,13 +240,19 @@ fn check_limits(rows: usize, cols: usize, max_rows: usize, max_cells: usize) -> 
     Ok(())
 }
 
-fn select_sheet(names: &[String], sel: &SheetSelector) -> Result<String> {
+/// Without a selector the first visible worksheet is read, as a user sees it
+/// when the file opens; hidden sheets often hold lookup lists. If no sheet
+/// qualifies, the first one is read. Index and name address all sheets.
+fn select_sheet(sheets: &[Sheet], sel: &SheetSelector) -> Result<String> {
     let found = match sel {
-        SheetSelector::First => names.first(),
-        SheetSelector::Index(i) => names.get(*i),
-        SheetSelector::Name(n) => names.iter().find(|s| *s == n),
+        SheetSelector::First => sheets
+            .iter()
+            .find(|s| s.visible == SheetVisible::Visible && s.typ == SheetType::WorkSheet)
+            .or(sheets.first()),
+        SheetSelector::Index(i) => sheets.get(*i),
+        SheetSelector::Name(n) => sheets.iter().find(|s| s.name == *n),
     };
-    found.cloned().ok_or_else(|| {
+    found.map(|s| s.name.clone()).ok_or_else(|| {
         let what = match sel {
             SheetSelector::First => "workbook has no sheets".to_string(),
             SheetSelector::Index(i) => format!("no sheet at index {i}"),

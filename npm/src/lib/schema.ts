@@ -19,7 +19,7 @@ type ValueOf<T extends ColumnType> = T extends 'string'
       : boolean;
 
 export interface ColumnRule<T extends ColumnType = ColumnType> {
-  /** Header text in the first row; compared ignoring case and extra spaces. */
+  /** Header text in the header row; compared ignoring case and extra spaces. */
   header: string;
   /** Other header texts that name the same column. */
   aliases?: readonly string[];
@@ -71,7 +71,7 @@ export type SchemaErrorCode =
   | 'CUSTOM';
 
 export interface SchemaError {
-  /** Row number as Excel shows it: the header is row 1. */
+  /** Row number as Excel shows it: the header is row 1, or `headerRow`. */
   row: number;
   /** Header of the column as written in the schema. */
   column: string;
@@ -138,25 +138,25 @@ export function validateSchema(schema: unknown): asserts schema is Schema {
   }
 }
 
-/** Applies a validated schema to sheet rows (first row = header). */
-export function applySchema<S extends Schema>(rows: Cell[][], schema: S, maxErrors: number): SchemaResult<S> {
+/** Applies a validated schema to sheet rows; `headerRow` is the Excel row number of the header. */
+export function applySchema<S extends Schema>(rows: Cell[][], schema: S, maxErrors: number, headerRow = 1): SchemaResult<S> {
   const result: SchemaResult<S> = { rows: [], rowNumbers: [], errors: [], errorsTruncated: false, rowCount: 0 };
   const report = (e: SchemaError) => {
     if (result.errors.length < maxErrors) result.errors.push(e);
     else result.errorsTruncated = true;
   };
-  const columns = findColumns(rows[0] ?? [], schema);
+  const columns = findColumns(rows[headerRow - 1] ?? [], schema);
   let missing = false;
   for (const [key, index] of columns) {
     const rule = schema[key]!;
     if (index === -1 && rule.required) {
       missing = true;
-      report({ row: 1, column: rule.header, code: 'MISSING_COLUMN', message: `Die Spalte „${rule.header}“ fehlt.` });
+      report({ row: headerRow, column: rule.header, code: 'MISSING_COLUMN', message: `Die Spalte „${rule.header}“ fehlt.` });
     }
   }
   if (missing) return result;
 
-  for (let r = 1; r < rows.length; r++) {
+  for (let r = headerRow; r < rows.length; r++) {
     const cells = rows[r]!;
     if (cells.every(isEmpty)) continue;
     result.rowCount++;

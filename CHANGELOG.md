@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Changed:** without a `sheet` option the first visible worksheet is read. Before, a hidden first sheet (often lookup lists) was read. `sheet: 0` still reads the first sheet of the file.
+- **Changed:** an HTML page or an "XML Spreadsheet 2003" file (web exports often save these as `.xls`) fails with `UNSUPPORTED_FORMAT`. Before, it was read as csv with the markup in one column. `detectFormat` returns `unknown` for it.
+- New schema option `headerRow` for sheets with rows above the header, such as files written with `titleRows`.
+- csv: a first line `sep=;` sets the delimiter and is no longer returned as a row; `readCsvHeader` follows it too.
+- csv: UTF-16 without a byte order mark is read (before `UNSUPPORTED_FORMAT`).
 - New `readSheetAsync`: reads in a worker thread, so the event loop stays free; `timeoutMs` (default 30 s) stops a read that takes too long with the new error code `TIMEOUT`.
 - **Changed defaults:** `maxCells` is 2,000,000 (before 5,000,000) and `maxUncompressedBytes` 200 MiB (before 500 MiB). A file at the old limits took more than 6 seconds and 800 MB. Pass the options to read larger files.
 - xlsx: a workbook with more shared strings than `maxCells` fails with `TOO_LARGE` before it is parsed. A file under 1 MB with 23 million tiny strings kept the reader busy for 14 seconds.
