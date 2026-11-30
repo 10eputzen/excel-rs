@@ -55,6 +55,166 @@ fn xlsx_repeating_one_cell() {
     assert_too_large(&bytes, &opts);
 }
 
+/// Millions of tiny shared strings compress to a few hundred kilobytes, take
+/// seconds to parse and hundreds of megabytes to hold.
+#[test]
+fn xlsx_shared_strings_bomb() {
+    let sst = |items: usize, declared: usize| {
+        let mut xml = format!(
+            r#"<?xml version="1.0"?><sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" uniqueCount="{declared}">"#
+        );
+        for _ in 0..items {
+            xml.push_str("<si><t>a</t></si>");
+        }
+        xml.push_str("</sst>");
+        xml
+    };
+    let with = |xml: &str| {
+        replace_entry(
+            &fixture("reference-libreoffice.xlsx"),
+            "xl/sharedStrings.xml",
+            xml.as_bytes(),
+        )
+    };
+    let opts = ReadOptions {
+        max_cells: 1_000,
+        ..Default::default()
+    };
+    // more strings than cells allowed
+    assert_too_large(&with(&sst(5_000, 5_000)), &opts);
+    // the count is taken from the items, not from the declared number
+    assert_too_large(&with(&sst(5_000, 1)), &opts);
+    // a declared number alone makes the parser reserve memory for it
+    assert_too_large(&with(&sst(1, 4_000_000_000)), &opts);
+    // prefixed and empty items count too
+    let prefixed = format!(
+        r#"<x:sst xmlns:x="http://schemas.openxmlformats.org/spreadsheetml/2006/main">{}</x:sst>"#,
+        "<x:si/>".repeat(5_000)
+    );
+    assert_too_large(&with(&prefixed), &opts);
+    // within the limit the file is read as before
+    let ok = read_sheet(&fixture("reference-libreoffice.xlsx"), &opts).unwrap();
+    assert!(!ok.rows.is_empty());
+}
+
+/// Copies a zip archive and adds one entry.
+fn add_entry(archive: &[u8], name: &str, content: &[u8]) -> Vec<u8> {
+    let mut src = zip::ZipArchive::new(Cursor::new(archive)).unwrap();
+    let mut out = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    let opts = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
+    for i in 0..src.len() {
+        let mut entry = src.by_index(i).unwrap();
+        let entry_name = entry.name().unwrap().into_owned();
+        let mut data = Vec::new();
+        entry.read_to_end(&mut data).unwrap();
+        out.start_file(&entry_name, opts).unwrap();
+        out.write_all(&data).unwrap();
+    }
+    out.start_file(name, opts).unwrap();
+    out.write_all(content).unwrap();
+    out.finish().unwrap().into_inner()
+}
+
+/// A record that claims 256 MB makes the parser allocate that much before it
+/// notices that the part is only a few bytes long (found by fuzzing).
+#[test]
+fn xlsb_record_longer_than_its_part() {
+    let record = [0x01, 0xFF, 0xFF, 0xFF, 0x7F, 0, 0, 0];
+    for part in [
+        "xl/workbook.bin",
+        "xl/styles.bin",
+        "xl/worksheets/sheet1.bin",
+    ] {
+        let bytes = replace_entry(&fixture("reference-sheetjs.xlsb"), part, &record);
+        let err = read_sheet(&bytes, &ReadOptions::default()).unwrap_err();
+        assert_eq!(err.code, ErrorCode::CorruptFile, "{part}");
+        assert!(
+            err.message.contains("longer than its part"),
+            "{part}: {}",
+            err.message
+        );
+    }
+}
+
+/// calamine finds parts under names with backslashes too, and unescapes the
+/// sheet targets of the relationships; the check has to follow both.
+#[test]
+fn xlsb_record_longer_than_its_part_under_other_names() {
+    let record = [0x01, 0xFF, 0xFF, 0xFF, 0x7F, 0, 0, 0];
+    let src = fixture("reference-sheetjs.xlsb");
+    let sheet = "xl/worksheets/sheet1.bin";
+
+    let backslash = rename_entry(&src, sheet, "xl\\worksheets\\sheet1.bin", Some(&record));
+
+    let rels_name = "xl/_rels/workbook.bin.rels";
+    let mut rels = String::new();
+    zip::ZipArchive::new(Cursor::new(&src[..]))
+        .unwrap()
+        .by_name(rels_name)
+        .unwrap()
+        .read_to_string(&mut rels)
+        .unwrap();
+    assert!(rels.contains("worksheets/sheet1.bin"));
+    let rels = rels.replace("worksheets/sheet1.bin", "worksheets/s&amp;1.bin");
+    let escaped = replace_entry(&src, rels_name, rels.as_bytes());
+    let escaped = rename_entry(&escaped, sheet, "xl/worksheets/s&1.bin", Some(&record));
+
+    for (what, bytes) in [("backslash", backslash), ("escaped target", escaped)] {
+        let err = read_sheet(&bytes, &ReadOptions::default()).unwrap_err();
+        assert_eq!(err.code, ErrorCode::CorruptFile, "{what}");
+        assert!(
+            err.message.contains("longer than its part"),
+            "{what}: {}",
+            err.message
+        );
+    }
+}
+
+/// Copies a zip archive, renaming one entry and optionally replacing its content.
+fn rename_entry(archive: &[u8], from: &str, to: &str, content: Option<&[u8]>) -> Vec<u8> {
+    let mut src = zip::ZipArchive::new(Cursor::new(archive)).unwrap();
+    let mut out = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    let opts = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
+    for i in 0..src.len() {
+        let mut entry = src.by_index(i).unwrap();
+        let entry_name = entry.name().unwrap().into_owned();
+        let mut data = Vec::new();
+        entry.read_to_end(&mut data).unwrap();
+        if entry_name == from {
+            out.start_file(to, opts).unwrap();
+            out.write_all(content.unwrap_or(&data)).unwrap();
+        } else {
+            out.start_file(&entry_name, opts).unwrap();
+            out.write_all(&data).unwrap();
+        }
+    }
+    out.finish().unwrap().into_inner()
+}
+
+#[test]
+fn xlsb_shared_strings_bomb() {
+    // BrtBeginSst (count, unique count), then empty BrtSSTItem records
+    let mut sst = vec![0x9F, 0x01, 8, 0, 0, 0, 0, 0, 0, 0, 0];
+    for _ in 0..5_000 {
+        sst.extend([0x13, 5, 0, 0, 0, 0, 0]);
+    }
+    let bytes = add_entry(
+        &fixture("reference-sheetjs.xlsb"),
+        "xl/sharedStrings.bin",
+        &sst,
+    );
+    let opts = ReadOptions {
+        max_cells: 1_000,
+        ..Default::default()
+    };
+    assert_too_large(&bytes, &opts);
+    let roomy = ReadOptions {
+        max_cells: 10_000,
+        ..Default::default()
+    };
+    assert!(read_sheet(&bytes, &roomy).is_ok());
+}
+
 #[test]
 fn ods_repeated_rows_and_columns() {
     let xml = r#"<?xml version="1.0"?>

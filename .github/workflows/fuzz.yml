@@ -1,6 +1,8 @@
 name: Fuzz
 
-# Feeds random and mutated files to the reader and random JSON to the writer.
+# Feeds random and mutated files to the reader (`read`), mutated parts inside
+# valid xlsx, xlsb and ods archives (`parts`) and random JSON to the writer.
+# The corpus of each target is kept between runs, so a run builds on the last.
 # Weekly and on demand; a finding fails the run and is uploaded as artifact
 # `fuzz-findings` (reproduce: cargo +nightly fuzz run <target> <file>). Leak
 # detection is off: thread-local destructors of the xlsx writer show up as leaks.
@@ -23,7 +25,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [read, write]
+        target: [read, write, parts]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -34,6 +36,12 @@ jobs:
       - uses: taiki-e/install-action@893d6ee8d714b6c7dfe2bcd94e5759e9a7958a7e # v2.90.10
         with:
           tool: cargo-fuzz
+      - name: Corpus of earlier runs
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: fuzz/corpus/${{ matrix.target }}
+          key: fuzz-corpus-${{ matrix.target }}-${{ github.run_id }}
+          restore-keys: fuzz-corpus-${{ matrix.target }}-
       - name: Seed corpus
         run: |
           fuzz/seed-corpus.sh

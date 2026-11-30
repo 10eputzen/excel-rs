@@ -31,7 +31,7 @@ const { rows, errors } = readSheet(bytes, {
 
 | Entry | Use | API |
 |---|---|---|
-| `@10eputzen/excel-rs` | Node.js 20+ (CommonJS and ESM), also serverless | synchronous |
+| `@10eputzen/excel-rs` | Node.js 20+ (CommonJS and ESM), also serverless | synchronous, plus `readSheetAsync` in a worker thread |
 | `@10eputzen/excel-rs/detect` | browsers: check a file before uploading it | pure TypeScript, under 2 KB gzip |
 | `@10eputzen/excel-rs/browser` | deprecated, see [Browser](#browser-deprecated) | `async`, loads 0.8 MB of WebAssembly |
 
@@ -56,7 +56,7 @@ Details and how to run it: [docs/benchmarks.md](docs/benchmarks.md). The CI fail
 
 - **Files saved by Microsoft Excel** (xlsx, xls, xlsb; Windows, Mac and Online) with the expected result of every sheet as golden file, cross-checked against SheetJS ([fixtures/excel](fixtures/excel/SOURCES.md)). Plus reference files from LibreOffice and SheetJS with German content.
 - **Property tests** with thousands of random sheets: umlauts, `ß`, `€`, `;` and quotes inside cells, line breaks, blank rows, LF and CRLF, Windows-1252, German numbers and dates must survive a round trip.
-- **Fuzzing** of the reader and writer with cargo-fuzz, weekly in CI. Every crash found becomes a regression test ([fixtures/broken](fixtures/broken/README.md)).
+- **Fuzzing** of the reader and writer with cargo-fuzz, weekly in CI, also of the parts inside valid xlsx, xlsb and ods archives, where random bytes alone rarely get past the zip checksums. Every crash found becomes a regression test ([fixtures/broken](fixtures/broken/README.md)).
 - **Malicious files**: zip bombs, far-away cells, huge record counts, truncated and corrupted files.
 - **CI on Linux and Windows**, Node.js 20, 22 and 24, plus a browser test in Chromium.
 
@@ -88,13 +88,31 @@ readSheet(bytes, {
     encoding: 'auto',      // 'utf-8' | 'windows-1252'
   },
   maxBytes: 50 * 1024 ** 2,              // input size
-  maxUncompressedBytes: 500 * 1024 ** 2, // zip-based formats, checked before parsing
+  maxUncompressedBytes: 200 * 1024 ** 2, // zip-based formats, checked before parsing
   maxRows: 1_048_576,
-  maxCells: 5_000_000,                   // rows × columns of the result
+  maxCells: 2_000_000,                   // rows × columns of the result
 });
 ```
 
-Invalid option values throw `INVALID_INPUT`. The row and cell limits are enforced before the result is allocated: while reading for xlsx and xlsb, and by a scan of the raw records for xls and ods (whose parser loads all sheets at once, so there the limit applies to all sheets together). As a last line of defence the WebAssembly memory is capped at 2 GiB. After a call that grew the WebAssembly memory beyond 256 MiB, the module is reloaded so that the memory is released.
+Invalid option values throw `INVALID_INPUT`. As a rule of thumb, one million cells take about a second and 150–250 MB of memory; set `maxCells` and `maxRows` to what your import really needs, especially in serverless functions with little memory. `maxCells` also bounds the shared strings of an xlsx workbook, so a small file with millions of tiny strings is rejected before it is parsed. The row and cell limits are enforced before the result is allocated: while reading for xlsx and xlsb, and by a scan of the raw records for xls and ods (whose parser loads all sheets at once, so there the limit applies to all sheets together). As a last line of defence the WebAssembly memory is capped at 2 GiB. After a call that grew the WebAssembly memory beyond 256 MiB, the module is reloaded so that the memory is released.
+
+### Reading without blocking
+
+`readSheet` is synchronous: while it reads, the Node.js process handles nothing else. `readSheetAsync` takes the same options and returns a promise; the file is read in a worker thread.
+
+```ts
+import { readSheetAsync } from '@10eputzen/excel-rs';
+
+const { rows } = await readSheetAsync(bytes, { maxRows: 50_000, timeoutMs: 10_000 });
+```
+
+- The event loop stays free, so a server keeps answering other requests.
+- A read that takes longer than `timeoutMs` (default 30,000; `0` = no limit) is stopped and rejects with `TIMEOUT`.
+- The worker is a separate file of the package. If you bundle your server code, keep `@10eputzen/excel-rs` external so the file is still there at run time.
+- The memory of the reader is released when the call ends.
+- A `schema` works as with `readSheet`; it is applied on the calling thread after the read.
+
+Each call starts its own thread, which costs a few milliseconds. For small files in a function that handles one request at a time, `readSheet` is the simpler choice.
 
 ### CSV
 
@@ -248,6 +266,7 @@ Both functions throw `ExcelError` with a `code` (the browser entry rejects with 
 | `CORRUPT_FILE` | the file could not be parsed |
 | `SHEET_NOT_FOUND` | the requested sheet does not exist |
 | `TOO_LARGE` | a size limit was exceeded |
+| `TIMEOUT` | `readSheetAsync` only: the read took longer than `timeoutMs` |
 | `INVALID_INPUT` | invalid options or data for `writeXlsx` |
 | `WASM_LOAD_FAILED` | browser entry only: the WebAssembly file could not be loaded |
 

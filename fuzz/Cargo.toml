@@ -11,6 +11,7 @@ cargo-fuzz = true
 [dependencies]
 libfuzzer-sys = "0.4"
 excel-rs-core = { path = "../crates/core" }
+zip = { version = "9", default-features = false }
 
 [[bin]]
 name = "read"
@@ -22,6 +23,13 @@ bench = false
 [[bin]]
 name = "write"
 path = "fuzz_targets/write.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "parts"
+path = "fuzz_targets/parts.rs"
 test = false
 doc = false
 bench = false

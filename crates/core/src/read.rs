@@ -5,7 +5,7 @@ use calamine::{Data, DataRef, Ods, Range, Reader, Xls, Xlsb, Xlsx};
 use crate::csv_read::{read_csv, CsvOptions};
 use crate::detect::{check_zip_size, detect, Format};
 use crate::error::{Error, ErrorCode, Result};
-use crate::prescan::{check_ods, check_xls};
+use crate::prescan::{check_ods, check_xls, check_xlsb, check_xlsx_strings};
 use crate::value::{civil_to_unix_ms, parse_iso_datetime, Value};
 
 /// Which worksheet to read.
@@ -30,7 +30,8 @@ pub struct ReadOptions {
     pub max_uncompressed_bytes: u64,
     /// Maximum number of rows in the result.
     pub max_rows: usize,
-    /// Maximum number of cells (rows × columns) in the result.
+    /// Maximum number of cells (rows × columns) in the result; also the
+    /// maximum number of shared strings of an xlsx workbook.
     pub max_cells: usize,
 }
 
@@ -41,9 +42,9 @@ impl Default for ReadOptions {
             sheet: SheetSelector::First,
             csv: CsvOptions::default(),
             max_bytes: 50 * 1024 * 1024,
-            max_uncompressed_bytes: 500 * 1024 * 1024,
+            max_uncompressed_bytes: 200 * 1024 * 1024,
             max_rows: 1_048_576,
-            max_cells: 5_000_000,
+            max_cells: 2_000_000,
         }
     }
 }
@@ -105,8 +106,14 @@ fn read_sheet_inner(bytes: &[u8], opts: &ReadOptions) -> Result<SheetData> {
                 rows,
             })
         }
-        Format::Xlsx => read_xlsx(bytes, opts),
-        Format::Xlsb => read_xlsb(bytes, opts),
+        Format::Xlsx => {
+            check_xlsx_strings(bytes, opts.max_cells)?;
+            read_xlsx(bytes, opts)
+        }
+        Format::Xlsb => {
+            check_xlsb(bytes, opts.max_cells)?;
+            read_xlsb(bytes, opts)
+        }
         Format::Xls => {
             check_xls(bytes, opts.max_rows, opts.max_cells)?;
             from_workbook(Xls::new(Cursor::new(bytes)).map_err(Error::corrupt)?, opts)
