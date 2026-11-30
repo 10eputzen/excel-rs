@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.0 – 2026-11-30
 
 - **Changed (xlsx, xls, xlsb):** a time without a date (e.g. `08:30`) is returned as text `HH:MM` or `HH:MM:SS`. Before, it was a `Date` in 1899.
 - **Changed (xlsx):** a whole number in a cell with a format of zeros only (e.g. `00000` for postal codes) is returned as text with its leading zeros, `"01067"` instead of `1067`.
