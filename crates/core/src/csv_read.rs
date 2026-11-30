@@ -39,6 +39,9 @@ pub fn decode(bytes: &[u8], encoding: CsvEncoding) -> Result<String> {
         if let Some(rest) = bytes.strip_prefix(&[0xFE, 0xFF]) {
             return Ok(UTF_16BE.decode_without_bom_handling(rest).0.into_owned());
         }
+        if let Some(encoding) = utf16_without_bom(bytes) {
+            return Ok(encoding.decode_without_bom_handling(bytes).0.into_owned());
+        }
     }
     utf8(bytes, encoding)
 }
@@ -58,6 +61,51 @@ fn utf8(bytes: &[u8], encoding: CsvEncoding) -> Result<String> {
                 .0
                 .into_owned()),
         },
+    }
+}
+
+/// Recognises UTF-16 text without a byte order mark: mostly Latin text has a
+/// NUL in every other byte, always on the same side, and no control
+/// characters other than tab and line breaks.
+pub fn utf16_without_bom(bytes: &[u8]) -> Option<&'static encoding_rs::Encoding> {
+    let sample = &bytes[..bytes.len().min(4096) & !1];
+    let pairs = sample.len() / 2;
+    let nul = |offset: usize| {
+        sample
+            .iter()
+            .skip(offset)
+            .step_by(2)
+            .filter(|&&b| b == 0)
+            .count()
+    };
+    let (even, odd) = (nul(0), nul(1));
+    // At least 4 of 10 characters are ASCII, and no character is U+0000.
+    let (encoding, low) = if odd > 0 && odd * 10 >= pairs * 4 && even == 0 {
+        (UTF_16LE, 0)
+    } else if even > 0 && even * 10 >= pairs * 4 && odd == 0 {
+        (UTF_16BE, 1)
+    } else {
+        return None;
+    };
+    let control = sample.as_chunks::<2>().0.iter().any(|pair| {
+        pair[1 - low] == 0 && pair[low] < 0x20 && !matches!(pair[low], b'\t' | b'\n' | b'\r')
+    });
+    (!control).then_some(encoding)
+}
+
+/// Excel's hint in the first line of a csv file: `sep=;` names the delimiter
+/// and is not part of the data. Returns the delimiter and the rest of the text.
+/// Only the delimiters that are detected otherwise count.
+fn sep_line(text: &str) -> Option<(u8, &str)> {
+    let (line, rest) = text.split_once('\n').unwrap_or((text, ""));
+    let line = line.strip_suffix('\r').unwrap_or(line).as_bytes();
+    match line {
+        [s, e, p, b'=', d]
+            if [*s, *e, *p].eq_ignore_ascii_case(b"sep") && CANDIDATES.contains(d) =>
+        {
+            Some((*d, rest))
+        }
+        _ => None,
     }
 }
 
@@ -144,7 +192,14 @@ pub fn read_csv(
     max_cells: usize,
 ) -> Result<Vec<Vec<Value>>> {
     let text = decode(bytes, opts.encoding)?;
-    let delimiter = opts.delimiter.unwrap_or_else(|| detect_delimiter(&text));
+    let (hint, text) = match sep_line(&text) {
+        Some((delimiter, rest)) => (Some(delimiter), rest),
+        None => (None, text.as_str()),
+    };
+    let delimiter = opts
+        .delimiter
+        .or(hint)
+        .unwrap_or_else(|| detect_delimiter(text));
     let mut reader = csv::ReaderBuilder::new()
         .has_headers(false)
         .flexible(true)

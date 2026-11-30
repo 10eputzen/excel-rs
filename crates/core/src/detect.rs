@@ -1,5 +1,6 @@
 use std::io::Cursor;
 
+use crate::csv_read::utf16_without_bom;
 use crate::error::{Error, ErrorCode, Result};
 
 /// Supported input formats.
@@ -55,6 +56,14 @@ pub fn detect(bytes: &[u8]) -> Result<Format> {
             ))
         };
     }
+    if looks_like_markup(bytes) {
+        // A web page or an "XML Spreadsheet 2003" file, often saved with the
+        // extension .xls. Read as csv it would yield markup in one column.
+        return Err(Error::new(
+            ErrorCode::UnsupportedFormat,
+            "HTML or XML content is not a spreadsheet file; open it in a spreadsheet program and save it as xlsx",
+        ));
+    }
     if looks_like_text(bytes) {
         return Ok(Format::Csv);
     }
@@ -66,11 +75,33 @@ pub fn detect(bytes: &[u8]) -> Result<Format> {
 
 fn looks_like_text(bytes: &[u8]) -> bool {
     let sample = &bytes[..bytes.len().min(4096)];
-    // UTF-16 text contains NUL bytes but starts with a BOM.
+    // UTF-16 text contains NUL bytes; it starts with a BOM or has them in
+    // every other byte.
     if sample.starts_with(&[0xFF, 0xFE]) || sample.starts_with(&[0xFE, 0xFF]) {
         return true;
     }
-    !sample.contains(&0)
+    !sample.contains(&0) || utf16_without_bom(bytes).is_some()
+}
+
+/// True if the text starts with an HTML or XML tag (after a byte order mark
+/// and white space). No csv file starts like this.
+fn looks_like_markup(bytes: &[u8]) -> bool {
+    const TAGS: [&[u8]; 7] = [
+        b"<?xml",
+        b"<!doctype",
+        b"<html",
+        b"<head",
+        b"<body",
+        b"<table",
+        b"<meta",
+    ];
+    let text = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bytes);
+    let start = text
+        .iter()
+        .position(|b| !b.is_ascii_whitespace())
+        .unwrap_or(text.len());
+    let head = text[start..text.len().min(start + 16)].to_ascii_lowercase();
+    TAGS.iter().any(|tag| head.starts_with(tag))
 }
 
 /// Rejects zip archives whose declared uncompressed size exceeds the limit.

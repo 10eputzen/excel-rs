@@ -209,3 +209,28 @@ test('rowNumbers gives the Excel row of each valid row, skipping empty and inval
   const x = readSheet(xlsx(['Name', 'Menge'], [['A', 1], [null, null], ['B', 2]]), { schema: { name: schema.name, qty: schema.qty } });
   assert.deepEqual(x.rowNumbers, [2, 4]);
 });
+
+test('headerRow reads a sheet with rows above the header', () => {
+  const schema = { name: { header: 'Name', required: true }, qty: { header: 'Menge', type: 'integer' } };
+  const bytes = writeXlsx([
+    {
+      name: 'S',
+      titleRows: [{ value: 'Bestellung', mergeAcross: 2 }, { value: 'Stand heute' }],
+      columns: [{ header: 'Name' }, { header: 'Menge' }],
+      rows: [['a', 1], ['b', 'x'], ['c', 3]],
+    },
+  ]);
+  const res = readSheet(bytes, { schema, headerRow: 3 });
+  assert.deepEqual(res.rows, [{ name: 'a', qty: 1 }, { name: 'c', qty: 3 }]);
+  assert.deepEqual(res.rowNumbers, [4, 6]);
+  assert.deepEqual(res.errors.map((e) => [e.row, e.cell, e.code]), [[5, 'B5', 'INVALID_TYPE']]);
+  assert.equal(res.rowCount, 3);
+
+  // Without it the title row is taken as the header.
+  assert.deepEqual(readSheet(bytes, { schema }).errors.map((e) => [e.row, e.code]), [[1, 'MISSING_COLUMN']]);
+  // A header row below the last row: the column is missing there.
+  assert.deepEqual(readSheet(bytes, { schema, headerRow: 99 }).errors.map((e) => [e.row, e.code]), [[99, 'MISSING_COLUMN']]);
+  for (const headerRow of [0, -1, 1.5, '2']) {
+    assert.throws(() => readSheet(bytes, { schema, headerRow }), { code: 'INVALID_INPUT' });
+  }
+});

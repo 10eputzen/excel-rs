@@ -19,12 +19,34 @@ export function detectFormat(bytes: Uint8Array): DetectedFormat {
   if (starts([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1])) return 'xls';
   if (starts([0xff, 0xfe]) || starts([0xfe, 0xff])) return 'csv';
   if (bytes.length === 0 || starts([0x25, 0x50, 0x44, 0x46])) return 'unknown';
+  // A web page or "XML Spreadsheet 2003", often saved as .xls: not readable.
+  const text = latin1(bytes.subarray(0, 256)).replace(/^\u00ef\u00bb\u00bf/, '').replace(/^[\t\n\f\r ]+/, '').toLowerCase();
+  if (['<?xml', '<!doctype', '<html', '<head', '<body', '<table', '<meta'].some((tag) => text.startsWith(tag))) return 'unknown';
   let control = 0;
-  for (const b of bytes) {
-    if (b === 0) return 'unknown';
-    if (b < 32 && b !== 9 && b !== 10 && b !== 13) control++;
+  const nul = [0, 0];
+  for (let i = 0; i < bytes.length; i++) {
+    const b = bytes[i]!;
+    if (b === 0) nul[i % 2]!++;
+    else if (b < 32 && b !== 9 && b !== 10 && b !== 13) control++;
   }
+  if (nul[0]! + nul[1]! > 0) return isUtf16(bytes, nul[0]!, nul[1]!) ? 'csv' : 'unknown';
   return control * 100 > bytes.length ? 'unknown' : 'csv';
+}
+
+/**
+ * UTF-16 without a byte order mark, as the reader recognises it: at least 4 of
+ * 10 characters have a NUL byte, always on the same side, and none of them is
+ * a control character other than tab and line breaks.
+ */
+function isUtf16(bytes: Uint8Array, even: number, odd: number): boolean {
+  const pairs = Math.floor(bytes.length / 2);
+  if ((even > 0 && odd > 0) || Math.max(even, odd) * 10 < pairs * 4) return false;
+  const low = odd > 0 ? 0 : 1;
+  for (let i = 0; i + 1 < bytes.length; i += 2) {
+    const b = bytes[i + low]!;
+    if (bytes[i + 1 - low] === 0 && b < 32 && b !== 9 && b !== 10 && b !== 13) return false;
+  }
+  return true;
 }
 
 export interface CsvHeader {
@@ -35,10 +57,17 @@ export interface CsvHeader {
 
 /**
  * Header row of csv text: the delimiter that occurs most often outside quotes
- * in the first line, and the cells of that line.
+ * in the first line, and the cells of that line. A first line `sep=;` (Excel's
+ * hint) names the delimiter; the header is then the second line.
  */
 export function readCsvHeader(text: string): CsvHeader {
-  const line = firstLine(text.replace(/^\ufeff/, ''));
+  text = text.replace(/^\ufeff/, '');
+  const hint = /^sep=([;,\t|])\r?\n/i.exec(text);
+  if (hint) {
+    const delimiter = hint[1] as CsvHeader['delimiter'];
+    return { delimiter, columns: split(firstLine(text.slice(hint[0].length)), delimiter).map((c) => c.trim()) };
+  }
+  const line = firstLine(text);
   let delimiter: CsvHeader['delimiter'] = ';';
   let best = 0;
   for (const d of [';', ',', '\t', '|'] as const) {

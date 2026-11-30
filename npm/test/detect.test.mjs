@@ -63,3 +63,23 @@ test('detect entry stays small and works without WebAssembly', () => {
   const cjs = createRequire(import.meta.url)('../dist/node/detect.js');
   assert.equal(cjs.detectFormat(new TextEncoder().encode('a;b')), 'csv');
 });
+
+test('markup is not a spreadsheet, UTF-16 without a byte order mark is csv', () => {
+  const bytes = (text) => new Uint8Array(Buffer.from(text, 'utf8'));
+  assert.equal(detectFormat(bytes('<html><body><table><tr><td>a</td></tr></table></body></html>')), 'unknown');
+  assert.equal(detectFormat(bytes('\ufeff<?xml version="1.0"?>\n<?mso-application progid="Excel.Sheet"?>')), 'unknown');
+  assert.equal(detectFormat(bytes('<5;Name\n')), 'csv');
+  assert.equal(detectFormat(new Uint8Array(Buffer.from('Name;Ort\r\nMüller;Köln\r\n', 'utf16le'))), 'csv');
+  assert.equal(detectFormat(new Uint8Array(Buffer.from('Name;Ort\r\n', 'utf16le').swap16())), 'csv');
+  assert.equal(detectFormat(new Uint8Array([1, 0, 0, 2, 3, 0, 0, 4])), 'unknown');
+  // Characters with a high byte below 32 (dash, quotes, ř) are no control characters.
+  for (const text of ['Name;Ort\r\nA – B;„Köln“\r\n', 'Jméno;Město\r\nJiří;Łódź\r\n']) {
+    assert.equal(detectFormat(new Uint8Array(Buffer.from(text, 'utf16le'))), 'csv', text);
+    assert.deepEqual(lib.readSheet(Buffer.from(text, 'utf16le')).rows.length, 2, text);
+  }
+});
+
+test('readCsvHeader follows a sep= line', () => {
+  assert.deepEqual(readCsvHeader('sep=,\r\nName,Wert;x\r\na,1\r\n'), { delimiter: ',', columns: ['Name', 'Wert;x'] });
+  assert.deepEqual(readCsvHeader('\ufeffSEP=;\nName;Wert\n'), { delimiter: ';', columns: ['Name', 'Wert'] });
+});

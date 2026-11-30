@@ -111,3 +111,9 @@ test('explicit format mismatch is reported, not crashed', () => {
   });
   assert.throws(() => readSheet(Buffer.from('a'), { format: 'pdf' }), { code: 'INVALID_INPUT' });
 });
+
+test('compatibility: markup, sep= line, UTF-16 without BOM', () => {
+  assert.throws(() => readSheet(Buffer.from('<html><table><tr><td>a</td></tr></table></html>')), { code: 'UNSUPPORTED_FORMAT' });
+  assert.deepEqual(readSheet(Buffer.from('sep=;\r\nName;Wert\r\na,b;1\r\n')).rows, [['Name', 'Wert'], ['a,b', '1']]);
+  assert.deepEqual(readSheet(Buffer.from('Name;Ort\r\nMüller;Köln\r\n', 'utf16le')).rows, [['Name', 'Ort'], ['Müller', 'Köln']]);
+});
