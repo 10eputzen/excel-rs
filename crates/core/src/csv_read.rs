@@ -95,12 +95,13 @@ pub fn utf16_without_bom(bytes: &[u8]) -> Option<&'static encoding_rs::Encoding>
 
 /// Excel's hint in the first line of a csv file: `sep=;` names the delimiter
 /// and is not part of the data. Returns the delimiter and the rest of the text.
+/// Only the delimiters that are detected otherwise count.
 fn sep_line(text: &str) -> Option<(u8, &str)> {
     let (line, rest) = text.split_once('\n').unwrap_or((text, ""));
     let line = line.strip_suffix('\r').unwrap_or(line).as_bytes();
     match line {
         [s, e, p, b'=', d]
-            if [*s, *e, *p].eq_ignore_ascii_case(b"sep") && d.is_ascii() && *d != b'"' =>
+            if [*s, *e, *p].eq_ignore_ascii_case(b"sep") && CANDIDATES.contains(d) =>
         {
             Some((*d, rest))
         }

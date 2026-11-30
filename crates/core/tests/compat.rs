@@ -62,7 +62,9 @@ fn csv_sep_line_names_the_delimiter() {
     let data = read_sheet(b"sep=;\nName,Wert\na;b,1\n", &opts).unwrap();
     assert_eq!(text(&data.rows), [["Name", "Wert"], ["a;b", "1"]]);
 
-    // Only an exact hint counts.
+    // Only an exact hint with a known delimiter counts.
+    let data = read_sheet(b"sep=:\nx;y\n", &ReadOptions::default()).unwrap();
+    assert_eq!(data.rows.len(), 2);
     let data = read_sheet(b"sep=;;\nx;y\n", &ReadOptions::default()).unwrap();
     assert_eq!(data.rows.len(), 2);
 }

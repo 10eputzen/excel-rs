@@ -121,7 +121,7 @@ CSV files exported by spreadsheet programs in many European locales use `;` as d
 - UTF-8 and UTF-16 byte order marks are removed; text that is not valid UTF-8 is decoded as Windows-1252. A few rare letter pairs are valid in both (`Ä€` is also UTF-8 for `Ā`); pass `encoding: 'windows-1252'` when you know the source.
 - The delimiter is the candidate (`;`, `,`, tab, `|`) that appears most consistently in the first lines, ignoring quoted text. It must occur in the first line: a file whose header has none is read as a single column, so `-0,01` stays one cell.
 - Blank lines are kept as empty rows, like Excel shows them, so row numbers match.
-- A first line `sep=;` (Excel's hint for the delimiter) sets the delimiter and is not part of the rows.
+- A first line `sep=;` (Excel's hint, with one of the four delimiters) sets the delimiter and is not part of the rows.
 - UTF-16 is also read without a byte order mark.
 
 CSV cells are always strings (or `null` when empty). Number and date formats in CSV depend on the locale of the exporting program, so the conversion is left to you.
@@ -151,8 +151,8 @@ const { rows, rowNumbers, errors, rowCount } = readSheet(bytes, {
 - The first row is the header; pass `headerRow` (e.g. `3`) when a title stands above it, as in files written with `titleRows`. Columns are found by `header` or one of the `aliases`, ignoring case and extra spaces; their order does not matter and other columns are ignored.
 - A missing `required` column is reported as `MISSING_COLUMN` (in the header row) and no rows are read.
 - `rows` holds the rows without errors, as objects keyed like the schema, with values converted to the column `type`. Empty optional cells are `null`. Completely empty rows are skipped.
-- `errors` holds one entry per rejected cell, with the row number as Excel shows it (header = row 1), the cell address and a German message for the user. Codes: `MISSING_COLUMN`, `REQUIRED`, `INVALID_TYPE`, `BELOW_MIN`, `ABOVE_MAX`, `PATTERN`, `NOT_ALLOWED`, `CUSTOM`. At most `maxErrors` (default 1,000) are collected; `errorsTruncated` tells if there were more.
-- `rowNumbers[i]` is the Excel row number of `rows[i]` (the header is row 1), e.g. for a message like „steht schon in Zeile 7“ after a duplicate check.
+- `errors` holds one entry per rejected cell, with the row number as Excel shows it (header = row 1, or `headerRow`), the cell address and a German message for the user. Codes: `MISSING_COLUMN`, `REQUIRED`, `INVALID_TYPE`, `BELOW_MIN`, `ABOVE_MAX`, `PATTERN`, `NOT_ALLOWED`, `CUSTOM`. At most `maxErrors` (default 1,000) are collected; `errorsTruncated` tells if there were more.
+- `rowNumbers[i]` is the Excel row number of `rows[i]` (the header is row 1, or `headerRow`), e.g. for a message like „steht schon in Zeile 7“ after a duplicate check.
 - `rowCount` is the number of data rows, valid or not.
 
 | `type` | Typed cells | Text cells (always in csv) |

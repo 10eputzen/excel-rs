@@ -20,7 +20,7 @@ export function detectFormat(bytes: Uint8Array): DetectedFormat {
   if (starts([0xff, 0xfe]) || starts([0xfe, 0xff])) return 'csv';
   if (bytes.length === 0 || starts([0x25, 0x50, 0x44, 0x46])) return 'unknown';
   // A web page or "XML Spreadsheet 2003", often saved as .xls: not readable.
-  const text = latin1(bytes.subarray(0, 256)).replace(/^\u00ef\u00bb\u00bf/, '').trimStart().toLowerCase();
+  const text = latin1(bytes.subarray(0, 256)).replace(/^\u00ef\u00bb\u00bf/, '').replace(/^[\t\n\f\r ]+/, '').toLowerCase();
   if (['<?xml', '<!doctype', '<html', '<head', '<body', '<table', '<meta'].some((tag) => text.startsWith(tag))) return 'unknown';
   let control = 0;
   const nul = [0, 0];
@@ -29,13 +29,24 @@ export function detectFormat(bytes: Uint8Array): DetectedFormat {
     if (b === 0) nul[i % 2]!++;
     else if (b < 32 && b !== 9 && b !== 10 && b !== 13) control++;
   }
-  if (nul[0]! + nul[1]! > 0) {
-    // UTF-16 without a byte order mark: a NUL in every other byte, always on
-    // the same side, and no control characters.
-    const [low, high] = nul[0]! < nul[1]! ? [nul[0]!, nul[1]!] : [nul[1]!, nul[0]!];
-    return low === 0 && control === 0 && high * 5 >= bytes.length ? 'csv' : 'unknown';
-  }
+  if (nul[0]! + nul[1]! > 0) return isUtf16(bytes, nul[0]!, nul[1]!) ? 'csv' : 'unknown';
   return control * 100 > bytes.length ? 'unknown' : 'csv';
+}
+
+/**
+ * UTF-16 without a byte order mark, as the reader recognises it: at least 4 of
+ * 10 characters have a NUL byte, always on the same side, and none of them is
+ * a control character other than tab and line breaks.
+ */
+function isUtf16(bytes: Uint8Array, even: number, odd: number): boolean {
+  const pairs = Math.floor(bytes.length / 2);
+  if ((even > 0 && odd > 0) || Math.max(even, odd) * 10 < pairs * 4) return false;
+  const low = odd > 0 ? 0 : 1;
+  for (let i = 0; i + 1 < bytes.length; i += 2) {
+    const b = bytes[i + low]!;
+    if (bytes[i + 1 - low] === 0 && b < 32 && b !== 9 && b !== 10 && b !== 13) return false;
+  }
+  return true;
 }
 
 export interface CsvHeader {
