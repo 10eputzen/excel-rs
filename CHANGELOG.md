@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- `writeXlsx` is faster for large sheets: about a third in the benchmark (2.6× faster than SheetJS, before 1.7×). The archive is compressed at a lower level, so files are about 5 % larger.
+- The WebAssembly binary is built with SIMD and optimised with wasm-opt: about 10 % faster reads on the same file and a 16 % smaller binary. This needs WebAssembly SIMD, which every supported Node.js version has; the deprecated browser entry needs a browser from 2023 or later (Safari 16.4).
+- Benchmarks read an xlsx file that is compressed and uses shared strings, like the files Excel saves. Such a file takes longer to read than the uncompressed one used before, for every library, so the read times in the table went up while the factors stayed about the same.
+
 ## 0.4.0 – 2026-11-27
 
 - `writeXlsx` formatting: `protect` (sheet protection without a password), `headerStyle`, `rowStyles` and `cellStyles` (bold, font size, font color, fill, alignment) and `titleRows` with `mergeAcross` for rows above the header, e.g. a merged title. The new `CellStyle` and `TitleRow` types are exported. Sheets without these options are written as before.

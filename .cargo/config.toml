@@ -2,4 +2,9 @@
 # allocate more fails with a trap (reported as CORRUPT_FILE) instead of
 # exhausting the host process.
 [target.wasm32-unknown-unknown]
-rustflags = ["-C", "link-arg=--max-memory=2147483648"]
+rustflags = [
+  "-C", "link-arg=--max-memory=2147483648",
+  # SIMD and bulk memory operations: about 10 % faster reads. Supported by
+  # every supported Node.js version and by all current browsers (Safari from 16.4).
+  "-C", "target-feature=+simd128,+bulk-memory,+nontrapping-fptoint,+sign-ext,+mutable-globals",
+]
