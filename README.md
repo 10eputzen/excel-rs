@@ -42,12 +42,12 @@ The intended setup for web apps: the browser checks the file with `@10eputzen/ex
 <!-- bench:start -->
 | Library | Read xlsx | Read csv (;) | Write xlsx | Peak memory (xlsx read) |
 | --- | ---: | ---: | ---: | ---: |
-| **excel-rs** | 570 ms | 210 ms | 1,559 ms | 528 MB |
-| SheetJS 0.20.3 | 3,656 ms (6.4×) | 2,691 ms (12.8×) | 2,667 ms (1.7×) | 787 MB |
-| exceljs 4.4.0 | 2,513 ms (4.4×) | 40,853 ms (194.2×) | 5,259 ms (3.4×) | 1597 MB |
-| read-excel-file 9.3.14 | 1,239 ms (2.2×) | – | – | 614 MB |
+| **excel-rs** | 782 ms | 250 ms | 1,290 ms | 500 MB |
+| SheetJS 0.20.3 | 4,840 ms (6.2×) | 3,429 ms (13.7×) | 3,317 ms (2.6×) | 668 MB |
+| exceljs 4.4.0 | 3,632 ms (4.6×) | 54,183 ms (217.0×) | 6,758 ms (5.2×) | 1580 MB |
+| read-excel-file 9.3.20 | 1,771 ms (2.3×) | – | – | 380 MB |
 
-100,000 rows × 10 columns (text with umlauts, numbers, booleans, dates). Median of 5 runs after a warm-up, each library in its own process; (n×) = slower than excel-rs by that factor. Node 22.23.5, Intel(R) Xeon(R) Processor @ 2.30GHz, 2026-11-26.
+100,000 rows × 10 columns (text with umlauts, numbers, booleans, dates). Median of 5 runs after a warm-up, each library in its own process; (n×) = slower than excel-rs by that factor. Node 22.23.5, Intel(R) Xeon(R) Processor @ 2.10GHz, 2026-11-30.
 <!-- bench:end -->
 
 Details and how to run it: [docs/benchmarks.md](docs/benchmarks.md). The CI fails if excel-rs reads xlsx less than 2× faster than SheetJS, or if the WebAssembly binary grows beyond 900 KB gzip.

@@ -11,6 +11,9 @@ const BUILTIN_DATETIME: u8 = 22;
 const MAX_ROWS: usize = 1_048_576;
 const MAX_COLS: usize = 16_384;
 const MAX_WIDTH: u32 = 80;
+/// Deflate level of the archive. Level 3 halves the time to save a large
+/// workbook compared to the default (6); the file grows by about 5 %.
+const ZIP_LEVEL: u8 = 3;
 
 /// Writes an xlsx workbook from the JSON sheet description used by the
 /// JavaScript API (`writeXlsx`). Dates are `{"d": <unix ms>}`.
@@ -23,6 +26,7 @@ pub fn write_xlsx_json(json: &str) -> Result<Vec<u8>> {
         return Err(Error::invalid("at least one sheet is required"));
     }
     let mut workbook = Workbook::new();
+    workbook.set_zip_compression_level(ZIP_LEVEL);
     for (i, sheet) in sheets.iter().enumerate() {
         let ws = workbook.add_worksheet();
         write_sheet(ws, sheet).map_err(|e| Error {
@@ -228,6 +232,7 @@ struct Formats {
 
 /// Writes one cell. `base` is the column format; `style` is added on top.
 /// Empty cells with a style are written blank so fills and borders show.
+/// `at` names the cell in an error message and is only called for a rejected cell.
 #[allow(clippy::too_many_arguments)]
 fn write_cell(
     ws: &mut Worksheet,
@@ -238,7 +243,7 @@ fn write_cell(
     is_text: bool,
     style: Option<Style>,
     formats: &Formats,
-    at: &str,
+    at: &dyn Fn() -> String,
 ) -> Result<()> {
     let styled = |b: Option<&Format>| -> Option<Format> {
         style.map(|s| s.apply(b.cloned().unwrap_or_default()))
@@ -281,7 +286,7 @@ fn write_cell(
                 .get("d")
                 .and_then(Json::as_f64)
                 .filter(|v| v.is_finite())
-                .ok_or_else(|| Error::invalid(format!("{at}: unsupported value")))?;
+                .ok_or_else(|| Error::invalid(format!("{}: unsupported value", at())))?;
             // Date columns and custom number formats win; otherwise pick
             // date or date+time depending on the value.
             let f = match (base, is_text) {
@@ -293,13 +298,14 @@ fn write_cell(
             let serial = unix_ms_to_serial(ms);
             if !(0.0..2_958_466.0).contains(&serial) {
                 return Err(Error::invalid(format!(
-                    "{at}: date outside Excel's range (1900–9999)"
+                    "{}: date outside Excel's range (1900–9999)",
+                    at()
                 )));
             }
             ws.write_number_with_format(xr, xc, serial, own.as_ref().unwrap_or(f))
                 .map_err(xlsx_err)?;
         }
-        Json::Array(_) => return Err(Error::invalid(format!("{at}: unsupported value"))),
+        Json::Array(_) => return Err(Error::invalid(format!("{}: unsupported value", at()))),
     }
     Ok(())
 }
@@ -372,7 +378,7 @@ fn write_sheet(ws: &mut Worksheet, sheet: &Json) -> Result<()> {
                 col.is_some_and(|c| c.is_text),
                 cell_style(&row_styles, &cell_styles, r, c),
                 &formats,
-                &format!("row {r}, column {c}"),
+                &|| format!("row {r}, column {c}"),
             )?;
         }
         // A row style also colors the cells the row does not fill.
@@ -387,7 +393,7 @@ fn write_sheet(ws: &mut Worksheet, sheet: &Json) -> Result<()> {
                     false,
                     cell_style(&row_styles, &cell_styles, r, c),
                     &formats,
-                    "",
+                    &String::new,
                 )?;
             }
         }
@@ -403,7 +409,7 @@ fn write_sheet(ws: &mut Worksheet, sheet: &Json) -> Result<()> {
     }
     for (i, t) in title_rows.iter().enumerate() {
         let r = i as u32;
-        let at = format!("titleRows[{i}]");
+        let at = || format!("titleRows[{i}]");
         let own = t.style.map(|s| s.apply(Format::new()));
         if t.span > 1 {
             let fmt = own.clone().unwrap_or_default();
