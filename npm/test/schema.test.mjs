@@ -234,3 +234,43 @@ test('headerRow reads a sheet with rows above the header', () => {
     assert.throws(() => readSheet(bytes, { schema, headerRow }), { code: 'INVALID_INPUT' });
   }
 });
+
+test('locale en gives English messages; German stays the default', () => {
+  const schema = {
+    name: { header: 'Name', required: true, max: 3 },
+    qty: { header: 'Menge', type: 'integer', min: 2 },
+    price: { header: 'Preis', type: 'number', max: 1.5 },
+    due: { header: 'Datum', type: 'date', min: new Date(Date.UTC(2025, 0, 1)) },
+    ok: { header: 'OK', type: 'boolean' },
+    kind: { header: 'Art', values: ['A', 'B'] },
+    code: { header: 'Code', pattern: /^\d+$/ },
+  };
+  const bytes = xlsx(
+    ['Name', 'Menge', 'Preis', 'Datum', 'OK', 'Art', 'Code'],
+    [
+      [null, 'x', 2.5, new Date(Date.UTC(2024, 11, 31)), 'vielleicht', 'C', 'ab'],
+      ['lang!', 1, 1, new Date(Date.UTC(2025, 5, 1)), true, 'A', '1'],
+    ],
+  );
+  const en = readSheet(bytes, { schema, locale: 'en' }).errors.map((e) => e.message);
+  assert.deepEqual(en, [
+    '"Name" must not be empty.',
+    '"Menge": "x" is not a whole number.',
+    '"Preis": "2.5" is greater than 1.5.',
+    '"Datum": "2024-12-31" is before 2025-01-01.',
+    '"OK": "vielleicht" is not a yes/no value.',
+    '"Art": "C" is not allowed (allowed: "A", "B").',
+    '"Code": "ab" does not have the expected format.',
+    '"Name": "lang!" is longer than 3 characters.',
+    '"Menge": "1" is less than 2.',
+  ]);
+  const de = readSheet(bytes, { schema }).errors.map((e) => e.message);
+  assert.deepEqual(de, readSheet(bytes, { schema, locale: 'de' }).errors.map((e) => e.message));
+  assert.equal(de[0], '„Name“ darf nicht leer sein.');
+  assert.equal(de[2], '„Preis“: „2,5“ ist größer als 1,5.');
+  assert.equal(de[3], '„Datum“: „31.12.2024“ liegt vor dem 01.01.2025.');
+
+  const missing = readSheet(csv('X\n1\n'), { schema: { n: { header: 'Name', required: true } }, locale: 'en' });
+  assert.equal(missing.errors[0].message, 'Column "Name" is missing.');
+  assert.throws(() => readSheet(bytes, { schema, locale: 'fr' }), { code: 'INVALID_INPUT' });
+});

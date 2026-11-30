@@ -151,15 +151,55 @@ fn read_xlsx(bytes: &[u8], opts: &ReadOptions) -> Result<SheetData> {
     let sheet_names = wb.sheet_names();
     let sheet = select_sheet(wb.sheets_metadata(), &opts.sheet)?;
     let mut reader = wb.worksheet_cells_reader(&sheet).map_err(Error::corrupt)?;
+    // Per style: the width of a number format made of zeros only ("00000").
+    let zero_pad: Vec<Option<usize>> = reader
+        .styles()
+        .iter()
+        .map(|style| zero_pad_width(&style.number_format.as_ref()?.format_code))
+        .collect();
     let mut grid = SparseGrid::new(opts);
-    while let Some(cell) = reader.next_cell().map_err(Error::corrupt)? {
-        grid.push(cell.get_position(), convert_ref(cell.get_value()))?;
+    while let Some((cell, style)) = reader.next_cell_with_style_id().map_err(Error::corrupt)? {
+        let width = zero_pad.get(style).copied().flatten();
+        let value = match (width, cell.get_value()) {
+            (Some(width), DataRef::Int(i)) => zero_padded(*i as f64, width),
+            (Some(width), DataRef::Float(f)) => zero_padded(*f, width),
+            _ => None,
+        };
+        let value = value.unwrap_or_else(|| convert_ref(cell.get_value()));
+        grid.push(cell.get_position(), value)?;
     }
     Ok(SheetData {
         sheet_names,
         sheet,
         rows: grid.into_rows(),
     })
+}
+
+/// The number of digits of a format such as `00000` (postal codes, article
+/// numbers). Such a cell shows leading zeros that the number does not have.
+fn zero_pad_width(format: &str) -> Option<usize> {
+    (format.len() >= 2 && format.bytes().all(|b| b == b'0')).then_some(format.len())
+}
+
+/// A whole, non-negative number as text with leading zeros, as the cell shows it.
+fn zero_padded(n: f64, width: usize) -> Option<Value> {
+    (n >= 0.0 && n.fract() == 0.0 && n < 1e15).then(|| Value::String(format!("{n:0width$}")))
+}
+
+/// A time of day (a date cell without a date, e.g. `08:30`) as text: `HH:MM`,
+/// or `HH:MM:SS` if it has seconds. As a date it would lie in 1899.
+fn time_of_day(dt: &calamine::ExcelDateTime) -> Option<Value> {
+    let fraction = dt.as_f64();
+    if dt.is_duration() || !(0.0..1.0).contains(&fraction) {
+        return None;
+    }
+    let seconds = ((fraction * 86_400.0).round() as u32).min(86_399);
+    let (h, m, s) = (seconds / 3600, seconds / 60 % 60, seconds % 60);
+    Some(Value::String(if s == 0 {
+        format!("{h:02}:{m:02}")
+    } else {
+        format!("{h:02}:{m:02}:{s:02}")
+    }))
 }
 
 fn read_xlsb(bytes: &[u8], opts: &ReadOptions) -> Result<SheetData> {
@@ -298,7 +338,9 @@ fn convert(data: &Data) -> Value {
         Data::String(s) => Value::String(s.clone()),
         Data::Bool(b) => Value::Bool(*b),
         Data::DateTime(dt) if dt.is_duration() => Value::Number(dt.as_f64()),
-        Data::DateTime(dt) => Value::Date(excel_datetime_to_ms(dt)),
+        Data::DateTime(dt) => {
+            time_of_day(dt).unwrap_or_else(|| Value::Date(excel_datetime_to_ms(dt)))
+        }
         Data::DateTimeIso(s) => parse_iso_datetime(s)
             .map(Value::Date)
             .unwrap_or_else(|| Value::String(s.clone())),
@@ -315,7 +357,9 @@ fn convert_ref(data: &DataRef<'_>) -> Value {
         DataRef::SharedString(s) => Value::String((*s).to_owned()),
         DataRef::Bool(b) => Value::Bool(*b),
         DataRef::DateTime(dt) if dt.is_duration() => Value::Number(dt.as_f64()),
-        DataRef::DateTime(dt) => Value::Date(excel_datetime_to_ms(dt)),
+        DataRef::DateTime(dt) => {
+            time_of_day(dt).unwrap_or_else(|| Value::Date(excel_datetime_to_ms(dt)))
+        }
         DataRef::DateTimeIso(s) => parse_iso_datetime(s)
             .map(Value::Date)
             .unwrap_or_else(|| Value::String(s.clone())),

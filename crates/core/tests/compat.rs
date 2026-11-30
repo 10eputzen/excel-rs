@@ -101,3 +101,46 @@ fn first_visible_sheet_is_the_default() {
         assert_eq!(read_sheet(&bytes, &opts).unwrap().sheet, "Listen");
     }
 }
+
+/// A time without a date came back as a date in 1899; a postal code with the
+/// format `00000` lost its leading zero.
+#[test]
+fn times_of_day_and_leading_zeros_as_the_cell_shows_them() {
+    use rust_xlsxwriter::Format;
+    let mut wb = Workbook::new();
+    let ws = wb.add_worksheet();
+    let fmt = |code: &str| Format::new().set_num_format(code);
+    ws.write_number_with_format(0, 0, 0.5, &fmt("h:mm"))
+        .unwrap();
+    ws.write_number_with_format(1, 0, 0.354178240740741, &fmt("hh:mm:ss"))
+        .unwrap();
+    ws.write_number_with_format(2, 0, 0.999999999, &fmt("hh:mm:ss"))
+        .unwrap();
+    ws.write_number_with_format(3, 0, 46000.5, &fmt("dd.mm.yyyy hh:mm"))
+        .unwrap();
+    ws.write_number_with_format(4, 0, 1.5, &fmt("[h]:mm"))
+        .unwrap();
+    ws.write_number_with_format(0, 1, 1067.0, &fmt("00000"))
+        .unwrap();
+    ws.write_number_with_format(1, 1, 123456.0, &fmt("00000"))
+        .unwrap();
+    ws.write_number_with_format(2, 1, 12.5, &fmt("00000"))
+        .unwrap();
+    ws.write_number_with_format(3, 1, -7.0, &fmt("00000"))
+        .unwrap();
+    ws.write_number_with_format(4, 1, 7.0, &fmt("0")).unwrap();
+    let bytes = wb.save_to_buffer().unwrap();
+
+    let rows = read_sheet(&bytes, &ReadOptions::default()).unwrap().rows;
+    let s = |text: &str| Value::String(text.into());
+    assert_eq!(rows[0][0], s("12:00"));
+    assert_eq!(rows[1][0], s("08:30:01"));
+    assert_eq!(rows[2][0], s("23:59:59"));
+    assert!(matches!(rows[3][0], Value::Date(_)), "{:?}", rows[3][0]);
+    assert_eq!(rows[4][0], Value::Number(1.5));
+    assert_eq!(rows[0][1], s("01067"));
+    assert_eq!(rows[1][1], s("123456"));
+    assert_eq!(rows[2][1], Value::Number(12.5));
+    assert_eq!(rows[3][1], Value::Number(-7.0));
+    assert_eq!(rows[4][1], Value::Number(7.0));
+}

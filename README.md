@@ -73,7 +73,8 @@ const { sheetNames, sheet, rows } = readSheet(readFileSync('orders.xlsx'));
 - The format is detected from the file content (`format: 'auto'`); you can force one with `format`.
 - `rows` starts at cell A1. Every row has the same length; empty cells are `null`.
 - Formula cells return their last calculated value.
-- Date cells become `Date` objects in UTC (Excel stores no time zone: a cell showing `2024-02-29` becomes `2024-02-29T00:00:00.000Z`). Durations (e.g. `[h]:mm`) are returned as a number of days.
+- Date cells become `Date` objects in UTC (Excel stores no time zone: a cell showing `2024-02-29` becomes `2024-02-29T00:00:00.000Z`). Durations (e.g. `[h]:mm`) are returned as a number of days. A time without a date (`08:30`) is returned as text, `HH:MM` or `HH:MM:SS`.
+- xlsx: a whole number in a cell formatted with zeros only (`00000`, typical for postal codes and article numbers) is returned as text with its leading zeros (`"01067"`), as the cell shows it.
 - Merged cells: the value is in the top-left cell; the other cells are `null`.
 - Error cells (`#DIV/0!` …) are `null`.
 
@@ -151,7 +152,7 @@ const { rows, rowNumbers, errors, rowCount } = readSheet(bytes, {
 - The first row is the header; pass `headerRow` (e.g. `3`) when a title stands above it, as in files written with `titleRows`. Columns are found by `header` or one of the `aliases`, ignoring case and extra spaces; their order does not matter and other columns are ignored.
 - A missing `required` column is reported as `MISSING_COLUMN` (in the header row) and no rows are read.
 - `rows` holds the rows without errors, as objects keyed like the schema, with values converted to the column `type`. Empty optional cells are `null`. Completely empty rows are skipped.
-- `errors` holds one entry per rejected cell, with the row number as Excel shows it (header = row 1, or `headerRow`), the cell address and a German message for the user. Codes: `MISSING_COLUMN`, `REQUIRED`, `INVALID_TYPE`, `BELOW_MIN`, `ABOVE_MAX`, `PATTERN`, `NOT_ALLOWED`, `CUSTOM`. At most `maxErrors` (default 1,000) are collected; `errorsTruncated` tells if there were more.
+- `errors` holds one entry per rejected cell, with the row number as Excel shows it (header = row 1, or `headerRow`), the cell address and a message for the user, in German or with `locale: 'en'` in English. Codes: `MISSING_COLUMN`, `REQUIRED`, `INVALID_TYPE`, `BELOW_MIN`, `ABOVE_MAX`, `PATTERN`, `NOT_ALLOWED`, `CUSTOM`. At most `maxErrors` (default 1,000) are collected; `errorsTruncated` tells if there were more.
 - `rowNumbers[i]` is the Excel row number of `rows[i]` (the header is row 1, or `headerRow`), e.g. for a message like „steht schon in Zeile 7“ after a duplicate check.
 - `rowCount` is the number of data rows, valid or not.
 
