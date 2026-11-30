@@ -104,6 +104,13 @@ const TYPES: readonly ColumnType[] = ['string', 'number', 'integer', 'date', 'bo
 export type Locale = 'de' | 'en';
 export const LOCALES: readonly Locale[] = ['de', 'en'];
 
+/** `2025-12-31`, and ` 14:30` if the time is not midnight. Never throws, unlike `toISOString`. */
+function isoDate(d: Date): string {
+  const p = (n: number, width = 2) => String(n).padStart(width, '0');
+  const day = `${p(d.getUTCFullYear(), 4)}-${p(d.getUTCMonth() + 1)}-${p(d.getUTCDate())}`;
+  return d.getTime() % 86_400_000 === 0 ? day : `${day} ${p(d.getUTCHours())}:${p(d.getUTCMinutes())}`;
+}
+
 /** The message texts of one language. `q` puts a name or value in quotes. */
 interface Texts {
   q: (s: string) => string;
@@ -167,8 +174,7 @@ const TEXTS: Record<Locale, Texts> = {
     pattern: 'does not have the expected format',
     notAllowed: (list) => `is not allowed (allowed: ${list})`,
     number: String,
-    // 2025-12-31, and the time if it is not midnight
-    date: (d) => (d.getTime() % 86_400_000 === 0 ? d.toISOString().slice(0, 10) : d.toISOString().slice(0, 16).replace('T', ' ')),
+    date: isoDate,
     bool: (b) => (b ? 'TRUE' : 'FALSE'),
   },
 };

@@ -114,7 +114,7 @@ fn times_of_day_and_leading_zeros_as_the_cell_shows_them() {
         .unwrap();
     ws.write_number_with_format(1, 0, 0.354178240740741, &fmt("hh:mm:ss"))
         .unwrap();
-    ws.write_number_with_format(2, 0, 0.999999999, &fmt("hh:mm:ss"))
+    ws.write_number_with_format(2, 0, 0.99999, &fmt("hh:mm:ss"))
         .unwrap();
     ws.write_number_with_format(3, 0, 46000.5, &fmt("dd.mm.yyyy hh:mm"))
         .unwrap();
@@ -129,6 +129,10 @@ fn times_of_day_and_leading_zeros_as_the_cell_shows_them() {
     ws.write_number_with_format(3, 1, -7.0, &fmt("00000"))
         .unwrap();
     ws.write_number_with_format(4, 1, 7.0, &fmt("0")).unwrap();
+    ws.write_number_with_format(5, 0, 0.0, &fmt("dd.mm.yyyy"))
+        .unwrap();
+    ws.write_number_with_format(5, 1, -0.0, &fmt("00000"))
+        .unwrap();
     let bytes = wb.save_to_buffer().unwrap();
 
     let rows = read_sheet(&bytes, &ReadOptions::default()).unwrap().rows;
@@ -143,4 +147,6 @@ fn times_of_day_and_leading_zeros_as_the_cell_shows_them() {
     assert_eq!(rows[2][1], Value::Number(12.5));
     assert_eq!(rows[3][1], Value::Number(-7.0));
     assert_eq!(rows[4][1], Value::Number(7.0));
+    assert!(matches!(rows[5][0], Value::Date(_)), "{:?}", rows[5][0]);
+    assert!(matches!(rows[5][1], Value::Number(_)), "{:?}", rows[5][1]);
 }

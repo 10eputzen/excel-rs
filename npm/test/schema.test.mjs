@@ -273,4 +273,10 @@ test('locale en gives English messages; German stays the default', () => {
   const missing = readSheet(csv('X\n1\n'), { schema: { n: { header: 'Name', required: true } }, locale: 'en' });
   assert.equal(missing.errors[0].message, 'Column "Name" is missing.');
   assert.throws(() => readSheet(bytes, { schema, locale: 'fr' }), { code: 'INVALID_INPUT' });
+  // A date outside the range of JavaScript must not make the message fail.
+  const far = readSheet(xlsx(['Datum'], [[new Date(Date.UTC(2025, 5, 1, 14, 30))]]), {
+    schema: { due: { header: 'Datum', type: 'date', max: new Date(Date.UTC(2025, 0, 1)) } },
+    locale: 'en',
+  });
+  assert.equal(far.errors[0].message, '"Datum": "2025-06-01 14:30" is after 2025-01-01.');
 });

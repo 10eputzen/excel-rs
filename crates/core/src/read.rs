@@ -183,14 +183,19 @@ fn zero_pad_width(format: &str) -> Option<usize> {
 
 /// A whole, non-negative number as text with leading zeros, as the cell shows it.
 fn zero_padded(n: f64, width: usize) -> Option<Value> {
-    (n >= 0.0 && n.fract() == 0.0 && n < 1e15).then(|| Value::String(format!("{n:0width$}")))
+    (n >= 0.0 && n.is_sign_positive() && n.fract() == 0.0 && n < 1e15)
+        .then(|| Value::String(format!("{n:0width$}")))
 }
 
 /// A time of day (a date cell without a date, e.g. `08:30`) as text: `HH:MM`,
 /// or `HH:MM:SS` if it has seconds. As a date it would lie in 1899.
 fn time_of_day(dt: &calamine::ExcelDateTime) -> Option<Value> {
     let fraction = dt.as_f64();
-    if dt.is_duration() || !(0.0..1.0).contains(&fraction) {
+    // Serial 0 is left as it was (a date cell showing `00.01.1900`). In the
+    // 1904 date system a serial below 1 is a moment on 1904-01-01, a real
+    // date; there the year is not before 1900.
+    let before_epoch = dt.to_ymd_hms_milli().0 < 1900;
+    if dt.is_duration() || !(fraction > 0.0 && fraction < 1.0) || !before_epoch {
         return None;
     }
     let seconds = ((fraction * 86_400.0).round() as u32).min(86_399);
