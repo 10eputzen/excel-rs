@@ -6,7 +6,7 @@
 //! These scans compute an upper bound of that allocation from the raw records.
 //! Both fail closed: input they cannot interpret is rejected as corrupt.
 
-use std::io::{BufReader, Cursor};
+use std::io::{BufReader, Cursor, Read};
 
 use quick_xml::events::{BytesStart, Event};
 
@@ -227,6 +227,177 @@ fn u16_at(b: &[u8], i: usize) -> u16 {
 fn extend(extent: &mut (u64, u64), row: u16, col: u16) {
     extent.0 = extent.0.max(u64::from(row) + 1);
     extent.1 = extent.1.max(u64::from(col) + 1);
+}
+
+/// Bounds the shared strings of an xlsx workbook. calamine loads all of them
+/// when the workbook is opened, and reserves memory for the declared number
+/// first. A sheet within `max_cells` cannot use more strings than that, so
+/// more of them (millions of tiny strings compress to almost nothing) are
+/// rejected before the workbook is opened.
+///
+/// Uses calamine's reader settings, so both see the same events. Malformed
+/// XML ends the scan: calamine stops at the same place and reports it.
+pub fn check_xlsx_strings(bytes: &[u8], max_cells: usize) -> Result<()> {
+    let too_many = || Error::too_large(format!("more than {max_cells} shared strings"));
+    let mut zip = zip::ZipArchive::new(Cursor::new(bytes)).map_err(Error::corrupt)?;
+    // calamine resolves the part ignoring case, relative to the workbook.
+    let names: Vec<String> = zip
+        .file_names()
+        .filter_map(|n| n.ok())
+        .filter(|n| n.to_ascii_lowercase().ends_with("sharedstrings.xml"))
+        .map(|n| n.into_owned())
+        .collect();
+    for name in names {
+        let Ok(entry) = zip.by_name(&name) else {
+            continue;
+        };
+        let mut reader = quick_xml::Reader::from_reader(BufReader::new(entry));
+        let config = reader.config_mut();
+        config.check_end_names = false;
+        config.trim_text(false);
+        config.check_comments = false;
+        config.expand_empty_elements = true;
+        let mut items = 0usize;
+        let mut buf = Vec::new();
+        loop {
+            buf.clear();
+            match reader.read_event_into(&mut buf) {
+                Ok(Event::Start(e)) => match e.local_name().as_ref() {
+                    "si" => {
+                        items += 1;
+                        if items > max_cells {
+                            return Err(too_many());
+                        }
+                    }
+                    "sst" => {
+                        let declared = raw_attr(&e, "uniqueCount")
+                            .ok()
+                            .flatten()
+                            .and_then(|v| v.trim().parse::<u64>().ok());
+                        if declared.is_some_and(|n| n > max_cells as u64) {
+                            return Err(too_many());
+                        }
+                    }
+                    _ => {}
+                },
+                Ok(Event::Eof) | Err(_) => break,
+                Ok(_) => {}
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Checks the record framing of the binary parts of an xlsb workbook, and
+/// bounds its shared strings like [`check_xlsx_strings`].
+///
+/// A record is a type (1–2 bytes), a length (1–4 bytes, up to 256 MB) and the
+/// data. calamine allocates the length before it reads the data, so a few
+/// bytes that claim a huge record cost that much memory. A record cannot be
+/// longer than the rest of its part; one that claims so is rejected here.
+pub fn check_xlsb(bytes: &[u8], max_cells: usize) -> Result<()> {
+    /// BrtSSTItem
+    const SST_ITEM: u16 = 0x0013;
+    let mut zip = zip::ZipArchive::new(Cursor::new(bytes)).map_err(Error::corrupt)?;
+    let parts = xlsb_record_parts(&mut zip);
+    for i in 0..zip.len() {
+        let Ok(entry) = zip.by_index(i) else {
+            continue;
+        };
+        // calamine looks parts up ignoring case and the kind of slash.
+        let name = entry
+            .name()
+            .map(|n| n.replace('\\', "/").to_ascii_lowercase());
+        let Ok(name) = name else { continue };
+        if !parts.contains(&name) {
+            continue;
+        }
+        let is_strings = name.ends_with("sharedstrings.bin");
+        let mut left = entry.size();
+        let mut reader = BufReader::new(entry);
+        let mut items = 0usize;
+        // A part that ends inside a type or length is left to calamine.
+        while let Some(typ) = xlsb_varint(&mut reader, 2, &mut left) {
+            let Some(len) = xlsb_varint(&mut reader, 4, &mut left) else {
+                break;
+            };
+            let len = u64::from(len);
+            if len > left {
+                return Err(Error::corrupt("xlsb: record longer than its part"));
+            }
+            let skipped = std::io::copy(&mut (&mut reader).take(len), &mut std::io::sink())
+                .map_err(Error::corrupt)?;
+            if skipped < len {
+                return Err(Error::corrupt("xlsb: record longer than its part"));
+            }
+            left -= len;
+            if is_strings && typ == u32::from(SST_ITEM) {
+                items += 1;
+                if items > max_cells {
+                    return Err(Error::too_large(format!(
+                        "more than {max_cells} shared strings"
+                    )));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The parts calamine reads as records, in lower case (it resolves names
+/// ignoring case): the fixed ones and the sheets. Targets are unescaped, as
+/// calamine does. A sheet is a target of the
+/// workbook's relationships in one of the sheet folders; calamine rejects
+/// sheets anywhere else. Other parts (theme, printer settings, macros) have
+/// other formats and are never parsed as records.
+fn xlsb_record_parts(zip: &mut zip::ZipArchive<Cursor<&[u8]>>) -> Vec<String> {
+    const SHEET_DIRS: [&str; 3] = ["xl/worksheets/", "xl/chartsheets/", "xl/dialogsheets/"];
+    let mut parts = vec![
+        "xl/workbook.bin".to_owned(),
+        "xl/styles.bin".to_owned(),
+        "xl/sharedstrings.bin".to_owned(),
+    ];
+    let Ok(rels) = zip.by_name("xl/_rels/workbook.bin.rels") else {
+        return parts;
+    };
+    let mut reader = quick_xml::Reader::from_reader(BufReader::new(rels));
+    let config = reader.config_mut();
+    config.check_end_names = false;
+    config.trim_text(false);
+    config.check_comments = false;
+    config.expand_empty_elements = true;
+    let mut buf = Vec::new();
+    loop {
+        buf.clear();
+        match reader.read_event_into(&mut buf) {
+            Ok(Event::Start(e)) if e.name().as_ref() == "Relationship" => {
+                if let Ok(Some(target)) = raw_attr(&e, "Target") {
+                    let path = format!("xl/{target}").to_ascii_lowercase();
+                    if SHEET_DIRS.iter().any(|dir| path.starts_with(dir)) {
+                        parts.push(path);
+                    }
+                }
+            }
+            Ok(Event::Eof) | Err(_) => return parts,
+            Ok(_) => {}
+        }
+    }
+}
+
+/// A number of up to `max_bytes` bytes with 7 bits each, low bits first; the
+/// high bit says that another byte follows. `None` at the end of the part.
+fn xlsb_varint(reader: &mut impl std::io::Read, max_bytes: u32, left: &mut u64) -> Option<u32> {
+    let mut value = 0u32;
+    for i in 0..max_bytes {
+        let mut b = [0u8];
+        reader.read_exact(&mut b).ok()?;
+        *left = left.saturating_sub(1);
+        value |= u32::from(b[0] & 0x7F) << (7 * i);
+        if b[0] & 0x80 == 0 {
+            break;
+        }
+    }
+    Some(value)
 }
 
 /// Bounds the dense grids of all tables of an ods workbook, expanding the

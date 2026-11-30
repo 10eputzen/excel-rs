@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- New `readSheetAsync`: reads in a worker thread, so the event loop stays free; `timeoutMs` (default 30 s) stops a read that takes too long with the new error code `TIMEOUT`.
+- **Changed defaults:** `maxCells` is 2,000,000 (before 5,000,000) and `maxUncompressedBytes` 200 MiB (before 500 MiB). A file at the old limits took more than 6 seconds and 800 MB. Pass the options to read larger files.
+- xlsx: a workbook with more shared strings than `maxCells` fails with `TOO_LARGE` before it is parsed. A file under 1 MB with 23 million tiny strings kept the reader busy for 14 seconds.
+- xlsb: a record that claims to be longer than its part fails with `CORRUPT_FILE` before memory is reserved for it (a 4 KB file made the reader allocate 256 MB; found by the new fuzz target), and the shared strings are bounded as for xlsx.
 - `writeXlsx` is faster for large sheets: about a third in the benchmark (2.6× faster than SheetJS, before 1.7×). The archive is compressed at a lower level, so files are about 5 % larger.
 - The WebAssembly binary is built with SIMD and optimised with wasm-opt: about 10 % faster reads on the same file and a 16 % smaller binary. This needs WebAssembly SIMD, which every supported Node.js version has; the deprecated browser entry needs a browser from 2023 or later (Safari 16.4).
 - Benchmarks read an xlsx file that is compressed and uses shared strings, like the files Excel saves. Such a file takes longer to read than the uncompressed one used before, for every library, so the read times in the table went up while the factors stayed about the same.

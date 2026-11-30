@@ -14,6 +14,7 @@ export type ErrorCode =
   | 'CORRUPT_FILE'
   | 'SHEET_NOT_FOUND'
   | 'TOO_LARGE'
+  | 'TIMEOUT'
   | 'INVALID_INPUT';
 
 export interface ReadOptions {
@@ -29,11 +30,14 @@ export interface ReadOptions {
   };
   /** Maximum input size in bytes. Default 50 MiB. */
   maxBytes?: number;
-  /** Maximum uncompressed size of xlsx/xlsb/ods archives. Default 500 MiB. */
+  /** Maximum uncompressed size of xlsx/xlsb/ods archives. Default 200 MiB. */
   maxUncompressedBytes?: number;
   /** Maximum number of rows. Default 1,048,576. */
   maxRows?: number;
-  /** Maximum number of cells (rows × columns) of the result. Default 5,000,000. */
+  /**
+   * Maximum number of cells (rows × columns) of the result, and of shared strings
+   * in an xlsx workbook. Default 2,000,000.
+   */
   maxCells?: number;
 }
 
@@ -146,7 +150,7 @@ function call<T>(api: WasmApi, fn: () => T, onTrap: ErrorCode): T {
   }
 }
 
-function toExcelError(raw: string): ExcelError {
+export function toExcelError(raw: string): ExcelError {
   try {
     const { code, message } = JSON.parse(raw) as { code: ErrorCode; message: string };
     return new ExcelError(code, message);
@@ -192,6 +196,12 @@ function oneOf(name: string, value: unknown, allowed: readonly string[]): void {
 
 /** `readSheet` on a loaded WebAssembly instance. */
 export function readSheetWith(api: WasmApi, input: Uint8Array | ArrayBuffer, options: ReadOptions): SheetResult {
+  const bytes = checkInput(input, options);
+  return parseSheet(call(api, () => api.readSheet(bytes, JSON.stringify(options)), 'CORRUPT_FILE'));
+}
+
+/** Validates the options and the input size; returns the input as bytes. */
+export function checkInput(input: Uint8Array | ArrayBuffer, options: ReadOptions): Uint8Array {
   validateOptions(options);
   const bytes = toBytes(input);
   // Checked here too, so oversized input is not copied into WebAssembly memory.
@@ -199,7 +209,11 @@ export function readSheetWith(api: WasmApi, input: Uint8Array | ArrayBuffer, opt
   if (bytes.byteLength > maxBytes) {
     throw new ExcelError('TOO_LARGE', `input exceeds ${maxBytes} bytes`);
   }
-  const json = call(api, () => api.readSheet(bytes, JSON.stringify(options)), 'CORRUPT_FILE');
+  return bytes;
+}
+
+/** The result of the WebAssembly `readSheet` as JavaScript values. */
+export function parseSheet(json: string): SheetResult {
   const result = JSON.parse(json) as { sheetNames: string[]; sheet: string; rows: unknown[][] };
   for (const row of result.rows) {
     for (let i = 0; i < row.length; i++) {
