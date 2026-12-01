@@ -26,24 +26,65 @@ impl Default for CsvOptions {
     }
 }
 
+/// The encoding [`decode_text`] found, so a program can write the text back
+/// the same way.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TextEncoding {
+    Utf8,
+    /// UTF-8 with a byte order mark.
+    Utf8Bom,
+    Utf16Le {
+        bom: bool,
+    },
+    Utf16Be {
+        bom: bool,
+    },
+    /// Not valid UTF-8; Excel writes csv files in the Windows code page.
+    Windows1252,
+}
+
+/// Decodes a text file: UTF-8 with or without a byte order mark, UTF-16 with
+/// a byte order mark or recognised without one, else Windows-1252.
+pub fn decode_text(bytes: &[u8]) -> (String, TextEncoding) {
+    let decode = |e: &'static encoding_rs::Encoding, b: &[u8]| {
+        e.decode_without_bom_handling(b).0.into_owned()
+    };
+    if let Some(rest) = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]) {
+        return match std::str::from_utf8(rest) {
+            Ok(s) => (s.to_owned(), TextEncoding::Utf8Bom),
+            Err(_) => (decode(WINDOWS_1252, rest), TextEncoding::Windows1252),
+        };
+    }
+    if let Some(rest) = bytes.strip_prefix(&[0xFF, 0xFE]) {
+        return (decode(UTF_16LE, rest), TextEncoding::Utf16Le { bom: true });
+    }
+    if let Some(rest) = bytes.strip_prefix(&[0xFE, 0xFF]) {
+        return (decode(UTF_16BE, rest), TextEncoding::Utf16Be { bom: true });
+    }
+    if let Some(encoding) = utf16_without_bom(bytes) {
+        let found = if encoding == UTF_16LE {
+            TextEncoding::Utf16Le { bom: false }
+        } else {
+            TextEncoding::Utf16Be { bom: false }
+        };
+        return (decode(encoding, bytes), found);
+    }
+    match std::str::from_utf8(bytes) {
+        Ok(s) => (s.to_owned(), TextEncoding::Utf8),
+        Err(_) => (decode(WINDOWS_1252, bytes), TextEncoding::Windows1252),
+    }
+}
+
 /// Decodes bytes to text: strips BOMs, handles UTF-16 and falls back to
 /// Windows-1252 when the input is not valid UTF-8 (typical for Excel CSV).
-pub fn decode(bytes: &[u8], encoding: CsvEncoding) -> Result<String> {
-    if let Some(rest) = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]) {
-        return utf8(rest, encoding);
-    }
+pub(crate) fn decode(bytes: &[u8], encoding: CsvEncoding) -> Result<String> {
     if encoding == CsvEncoding::Auto {
-        if let Some(rest) = bytes.strip_prefix(&[0xFF, 0xFE]) {
-            return Ok(UTF_16LE.decode_without_bom_handling(rest).0.into_owned());
-        }
-        if let Some(rest) = bytes.strip_prefix(&[0xFE, 0xFF]) {
-            return Ok(UTF_16BE.decode_without_bom_handling(rest).0.into_owned());
-        }
-        if let Some(encoding) = utf16_without_bom(bytes) {
-            return Ok(encoding.decode_without_bom_handling(bytes).0.into_owned());
-        }
+        return Ok(decode_text(bytes).0);
     }
-    utf8(bytes, encoding)
+    utf8(
+        bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bytes),
+        encoding,
+    )
 }
 
 fn utf8(bytes: &[u8], encoding: CsvEncoding) -> Result<String> {
@@ -54,13 +95,7 @@ fn utf8(bytes: &[u8], encoding: CsvEncoding) -> Result<String> {
             .into_owned()),
         CsvEncoding::Utf8 => String::from_utf8(bytes.to_vec())
             .map_err(|e| Error::corrupt(format!("invalid UTF-8: {e}"))),
-        CsvEncoding::Auto => match std::str::from_utf8(bytes) {
-            Ok(s) => Ok(s.to_owned()),
-            Err(_) => Ok(WINDOWS_1252
-                .decode_without_bom_handling(bytes)
-                .0
-                .into_owned()),
-        },
+        CsvEncoding::Auto => Ok(decode_text(bytes).0),
     }
 }
 
@@ -115,10 +150,16 @@ const CANDIDATES: [u8; 4] = *b";,\t|";
 /// The ASCII unit separator does not occur in real csv files, so no cell is split.
 const SINGLE_COLUMN: u8 = 0x1F;
 
-/// Picks the delimiter that appears most consistently in the first lines.
-/// A delimiter must occur in the first line (the header); without one the file
-/// has a single column, so `-0,01` in a German one-column file stays one cell.
-pub fn detect_delimiter(text: &str) -> u8 {
+/// The delimiter of csv text: one of `;` `,` tab `|`, the one that appears
+/// most consistently in the first lines. It must occur in the first line (the
+/// header); without one the file has a single column and this returns `None`,
+/// so `-0,01` in a German one-column file stays one cell. A line break inside
+/// quotes does not end a line.
+pub fn detect_delimiter(text: &str) -> Option<u8> {
+    Some(delimiter_or_single_column(text)).filter(|&d| d != SINGLE_COLUMN)
+}
+
+fn delimiter_or_single_column(text: &str) -> u8 {
     let lines: Vec<&str> = logical_lines(text)
         .filter(|l| !l.trim().is_empty())
         .take(20)
@@ -199,7 +240,7 @@ pub fn read_csv(
     let delimiter = opts
         .delimiter
         .or(hint)
-        .unwrap_or_else(|| detect_delimiter(text));
+        .unwrap_or_else(|| delimiter_or_single_column(text));
     let mut reader = csv::ReaderBuilder::new()
         .has_headers(false)
         .flexible(true)
@@ -325,18 +366,21 @@ mod tests {
 
     #[test]
     fn delimiter_detection() {
-        assert_eq!(detect_delimiter("a;b;c\n1;2,5;3\n"), b';');
-        assert_eq!(detect_delimiter("a,b\n1,2\n"), b',');
-        assert_eq!(detect_delimiter("a\tb\n1\t2\n"), b'\t');
-        assert_eq!(detect_delimiter("\"a;b\",c\n1,2\n"), b',');
+        assert_eq!(detect_delimiter("a;b;c\n1;2,5;3\n"), Some(b';'));
+        assert_eq!(detect_delimiter("a,b\n1,2\n"), Some(b','));
+        assert_eq!(detect_delimiter("a\tb\n1\t2\n"), Some(b'\t'));
+        assert_eq!(detect_delimiter("\"a;b\",c\n1,2\n"), Some(b','));
         // A line break inside a quoted header cell does not end the header.
-        assert_eq!(detect_delimiter("\"Menge\n(Stk)\",Preis\n1,2\n"), b',');
+        assert_eq!(
+            detect_delimiter("\"Menge\n(Stk)\",Preis\n1,2\n"),
+            Some(b',')
+        );
         assert_eq!(
             detect_delimiter("\"Menge\r\n(Stk)\";Preis\r\n1;2\r\n"),
-            b';'
+            Some(b';')
         );
         // One column: the comma in a German decimal is no delimiter.
-        assert_eq!(detect_delimiter("Betrag\n-0,01\n1.234,56\n"), SINGLE_COLUMN);
+        assert_eq!(detect_delimiter("Betrag\n-0,01\n1.234,56\n"), None);
         let rows = read_csv(
             b"Betrag\r\n-0,01\r\n\"a;b\"\r\n",
             &CsvOptions::default(),

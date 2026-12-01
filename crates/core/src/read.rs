@@ -4,10 +4,10 @@ use calamine::{
     Data, DataRef, Ods, Range, Reader, Sheet, SheetType, SheetVisible, Xls, Xlsb, Xlsx,
 };
 
+use crate::check::{check, Limits};
 use crate::csv_read::{read_csv, CsvOptions};
-use crate::detect::{check_zip_size, detect, Format};
+use crate::detect::{detect, Format};
 use crate::error::{Error, ErrorCode, Result};
-use crate::prescan::{check_ods, check_xls, check_xlsb, check_xlsx_strings};
 use crate::value::{civil_to_unix_ms, parse_iso_datetime, Value};
 
 /// Which worksheet to read.
@@ -37,16 +37,29 @@ pub struct ReadOptions {
     pub max_cells: usize,
 }
 
+impl ReadOptions {
+    /// The limits of these options, as [`check`](crate::check()) takes them.
+    pub fn limits(&self) -> Limits {
+        Limits {
+            max_bytes: self.max_bytes,
+            max_uncompressed_bytes: self.max_uncompressed_bytes,
+            max_rows: self.max_rows,
+            max_cells: self.max_cells,
+        }
+    }
+}
+
 impl Default for ReadOptions {
     fn default() -> Self {
+        let limits = Limits::default();
         ReadOptions {
             format: None,
             sheet: SheetSelector::First,
             csv: CsvOptions::default(),
-            max_bytes: 50 * 1024 * 1024,
-            max_uncompressed_bytes: 200 * 1024 * 1024,
-            max_rows: 1_048_576,
-            max_cells: 2_000_000,
+            max_bytes: limits.max_bytes,
+            max_uncompressed_bytes: limits.max_uncompressed_bytes,
+            max_rows: limits.max_rows,
+            max_cells: limits.max_cells,
         }
     }
 }
@@ -72,6 +85,7 @@ pub fn read_sheet(bytes: &[u8], opts: &ReadOptions) -> Result<SheetData> {
 }
 
 fn read_sheet_inner(bytes: &[u8], opts: &ReadOptions) -> Result<SheetData> {
+    // Before detection, so an oversized input fails the same way whatever it holds.
     if bytes.len() > opts.max_bytes {
         return Err(Error::too_large(format!(
             "input exceeds {} bytes",
@@ -82,17 +96,7 @@ fn read_sheet_inner(bytes: &[u8], opts: &ReadOptions) -> Result<SheetData> {
         Some(f) => f,
         None => detect(bytes)?,
     };
-    if matches!(format, Format::Xlsx | Format::Xlsb | Format::Ods) {
-        // Must start like a zip archive. calamine would otherwise parse an OLE
-        // container (e.g. a password-protected xlsx) with its own reader, which
-        // follows cyclic sector chains until memory runs out (found by fuzzing).
-        if !bytes.starts_with(b"PK\x03\x04") {
-            return Err(Error::corrupt(
-                "not a zip archive (password-protected files are not supported)",
-            ));
-        }
-        check_zip_size(bytes, opts.max_uncompressed_bytes)?;
-    }
+    check(bytes, format, &opts.limits())?;
     match format {
         Format::Csv => {
             if !matches!(opts.sheet, SheetSelector::First | SheetSelector::Index(0)) {
@@ -108,22 +112,10 @@ fn read_sheet_inner(bytes: &[u8], opts: &ReadOptions) -> Result<SheetData> {
                 rows,
             })
         }
-        Format::Xlsx => {
-            check_xlsx_strings(bytes, opts.max_cells)?;
-            read_xlsx(bytes, opts)
-        }
-        Format::Xlsb => {
-            check_xlsb(bytes, opts.max_cells)?;
-            read_xlsb(bytes, opts)
-        }
-        Format::Xls => {
-            check_xls(bytes, opts.max_rows, opts.max_cells)?;
-            from_workbook(Xls::new(Cursor::new(bytes)).map_err(Error::corrupt)?, opts)
-        }
-        Format::Ods => {
-            check_ods(bytes, opts.max_rows, opts.max_cells)?;
-            from_workbook(Ods::new(Cursor::new(bytes)).map_err(Error::corrupt)?, opts)
-        }
+        Format::Xlsx => read_xlsx(bytes, opts),
+        Format::Xlsb => read_xlsb(bytes, opts),
+        Format::Xls => from_workbook(Xls::new(Cursor::new(bytes)).map_err(Error::corrupt)?, opts),
+        Format::Ods => from_workbook(Ods::new(Cursor::new(bytes)).map_err(Error::corrupt)?, opts),
     }
 }
 

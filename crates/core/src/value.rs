@@ -2,6 +2,7 @@ use serde::ser::{Serialize, SerializeMap, Serializer};
 
 const MS_PER_DAY: f64 = 86_400_000.0;
 /// Excel serial number of 1970-01-01 in the 1900 date system.
+#[cfg(feature = "write")]
 const UNIX_EPOCH_SERIAL: f64 = 25_569.0;
 /// A single cell value.
 ///
@@ -34,6 +35,7 @@ impl Serialize for Value {
 }
 
 /// Converts Unix milliseconds to an Excel serial date (1900 date system).
+#[cfg(feature = "write")]
 pub fn unix_ms_to_serial(ms: f64) -> f64 {
     let s = ms / MS_PER_DAY + UNIX_EPOCH_SERIAL;
     if s < 61.0 {
@@ -44,6 +46,7 @@ pub fn unix_ms_to_serial(ms: f64) -> f64 {
 }
 
 /// True if the timestamp lies exactly on midnight (a date without time).
+#[cfg(feature = "write")]
 pub fn is_whole_day(ms: f64) -> bool {
     ms.rem_euclid(MS_PER_DAY) == 0.0
 }
@@ -97,6 +100,7 @@ mod tests {
     use super::*;
 
     #[test]
+    #[cfg(feature = "write")]
     fn to_serial() {
         // 2024-02-29 = serial 45351, 1900-01-01 = serial 1, 1900-03-01 = serial 61
         assert_eq!(unix_ms_to_serial(civil_to_unix_ms(2024, 2, 29)), 45351.0);
@@ -120,6 +124,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "write")]
     fn whole_day() {
         assert!(is_whole_day(MS_PER_DAY * 3.0));
         assert!(!is_whole_day(MS_PER_DAY * 3.0 + 1.0));

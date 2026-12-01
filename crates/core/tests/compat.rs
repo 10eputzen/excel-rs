@@ -150,3 +150,25 @@ fn times_of_day_and_leading_zeros_as_the_cell_shows_them() {
     assert!(matches!(rows[5][0], Value::Date(_)), "{:?}", rows[5][0]);
     assert!(matches!(rows[5][1], Value::Number(_)), "{:?}", rows[5][1]);
 }
+
+#[test]
+fn text_encoding_is_reported() {
+    use excel_rs_core::{decode_text, TextEncoding};
+    assert_eq!(decode_text(b"a;b"), ("a;b".into(), TextEncoding::Utf8));
+    assert_eq!(
+        decode_text(b"\xEF\xBB\xBFa;\xC3\xA4"),
+        ("a;ä".into(), TextEncoding::Utf8Bom)
+    );
+    assert_eq!(
+        decode_text(b"a;\xE4\x80"),
+        ("a;ä€".into(), TextEncoding::Windows1252)
+    );
+    assert_eq!(
+        decode_text(b"\xFF\xFEa\0;\0b\0"),
+        ("a;b".into(), TextEncoding::Utf16Le { bom: true })
+    );
+    assert_eq!(
+        decode_text(b"\0a\0;\0b\0\n"),
+        ("a;b\n".into(), TextEncoding::Utf16Be { bom: false })
+    );
+}

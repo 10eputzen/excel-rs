@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Rust: the core is ready for crates.io as [`excel-rs-core`](crates/core/README.md). Besides `read_sheet` it offers `check`, the size checks alone for programs that open files with calamine themselves, and `decode_text` and `detect_delimiter` for csv files. Writing is behind the default feature `write`. The npm package is unchanged.
+
 ## 0.5.0 – 2026-11-30
 
 - **Changed (xlsx, xls, xlsb):** a time without a date (e.g. `08:30`) is returned as text `HH:MM` or `HH:MM:SS`. Before, it was a `Date` in 1899.

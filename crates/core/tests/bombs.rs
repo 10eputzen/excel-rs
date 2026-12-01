@@ -3,7 +3,7 @@
 
 use std::io::{Cursor, Read, Write};
 
-use excel_rs_core::{read_sheet, ErrorCode, ReadOptions};
+use excel_rs_core::{check, detect, read_sheet, ErrorCode, ReadOptions};
 use zip::write::SimpleFileOptions;
 use zip::CompressionMethod;
 
@@ -32,6 +32,13 @@ fn replace_entry(archive: &[u8], name: &str, content: &[u8]) -> Vec<u8> {
 fn assert_too_large(bytes: &[u8], opts: &ReadOptions) {
     let err = read_sheet(bytes, opts).unwrap_err();
     assert_eq!(err.code, ErrorCode::TooLarge, "{}", err.message);
+}
+
+/// `read_sheet` and the public `check` reject the file alike.
+fn assert_check_too_large(bytes: &[u8], opts: &ReadOptions) {
+    assert_too_large(bytes, opts);
+    let err = check(bytes, detect(bytes).unwrap(), &opts.limits()).unwrap_err();
+    assert_eq!(err.code, ErrorCode::TooLarge, "check: {}", err.message);
 }
 
 #[test]
@@ -81,17 +88,17 @@ fn xlsx_shared_strings_bomb() {
         ..Default::default()
     };
     // more strings than cells allowed
-    assert_too_large(&with(&sst(5_000, 5_000)), &opts);
+    assert_check_too_large(&with(&sst(5_000, 5_000)), &opts);
     // the count is taken from the items, not from the declared number
-    assert_too_large(&with(&sst(5_000, 1)), &opts);
+    assert_check_too_large(&with(&sst(5_000, 1)), &opts);
     // a declared number alone makes the parser reserve memory for it
-    assert_too_large(&with(&sst(1, 4_000_000_000)), &opts);
+    assert_check_too_large(&with(&sst(1, 4_000_000_000)), &opts);
     // prefixed and empty items count too
     let prefixed = format!(
         r#"<x:sst xmlns:x="http://schemas.openxmlformats.org/spreadsheetml/2006/main">{}</x:sst>"#,
         "<x:si/>".repeat(5_000)
     );
-    assert_too_large(&with(&prefixed), &opts);
+    assert_check_too_large(&with(&prefixed), &opts);
     // within the limit the file is read as before
     let ok = read_sheet(&fixture("reference-libreoffice.xlsx"), &opts).unwrap();
     assert!(!ok.rows.is_empty());
@@ -207,7 +214,7 @@ fn xlsb_shared_strings_bomb() {
         max_cells: 1_000,
         ..Default::default()
     };
-    assert_too_large(&bytes, &opts);
+    assert_check_too_large(&bytes, &opts);
     let roomy = ReadOptions {
         max_cells: 10_000,
         ..Default::default()
@@ -227,7 +234,7 @@ fn ods_repeated_rows_and_columns() {
         xml.as_bytes(),
     );
     assert!(bytes.len() < 50_000);
-    assert_too_large(&bytes, &ReadOptions::default());
+    assert_check_too_large(&bytes, &ReadOptions::default());
 }
 
 #[test]
@@ -307,7 +314,7 @@ fn number(row: u16, col: u16) -> (u16, Vec<u8>) {
 fn xls_far_away_cell() {
     // 65536 × 256 cells from two records.
     let bytes = xls(1, &[number(0, 0), number(0xFFFF, 0xFF)]);
-    assert_too_large(&bytes, &ReadOptions::default());
+    assert_check_too_large(&bytes, &ReadOptions::default());
 }
 
 #[test]
@@ -319,7 +326,7 @@ fn xls_dimensions_record() {
     d.extend_from_slice(&255u16.to_le_bytes());
     d.extend_from_slice(&[0, 0]);
     let bytes = xls(1, &[(0x0200, d)]);
-    assert_too_large(&bytes, &ReadOptions::default());
+    assert_check_too_large(&bytes, &ReadOptions::default());
 }
 
 #[test]
@@ -331,7 +338,7 @@ fn xls_dimensions_start_after_end() {
     d.extend_from_slice(&1u16.to_le_bytes());
     d.extend_from_slice(&[0, 0]);
     let bytes = xls(1, &[(0x0200, d)]);
-    assert_too_large(&bytes, &ReadOptions::default());
+    assert_check_too_large(&bytes, &ReadOptions::default());
 }
 
 #[test]
@@ -341,7 +348,7 @@ fn xls_workbook_stream_chosen_like_calamine() {
     let nested = xls_stream(1, &[number(0, 0), number(0xFFFF, 0xFF)]);
     let root = xls_stream(1, &[number(0, 0)]);
     let bytes = compound(&[("/A/Workbook", &nested), ("/Workbook", &root)]);
-    assert_too_large(&bytes, &ReadOptions::default());
+    assert_check_too_large(&bytes, &ReadOptions::default());
 
     let nested = xls_stream(1, &[number(0, 0), number(3, 0)]);
     let bytes = compound(&[("/A/Workbook", &nested), ("/Workbook", &root)]);
@@ -398,7 +405,7 @@ fn xls_unreadable_workbook_does_not_fall_back_to_book() {
 fn xls_sheet_listed_many_times() {
     // 2,000 × 100 cells is fine once, but 100 BoundSheet8 entries point at it.
     let bytes = xls(100, &[number(0, 0), number(1_999, 99)]);
-    assert_too_large(&bytes, &ReadOptions::default());
+    assert_check_too_large(&bytes, &ReadOptions::default());
     let once = xls(1, &[number(0, 0), number(1_999, 99)]);
     let err = read_sheet(&once, &ReadOptions::default()).err();
     assert!(
@@ -441,14 +448,14 @@ fn ods_invalid_or_duplicate_repeat_attribute() {
     // Duplicate attribute: the first one counts, as in the parser.
     let dup = r#"table:number-rows-repeated="1000000" table:number-rows-repeated="1""#;
     let bytes = replace_entry(&ods, "content.xml", doc(dup).as_bytes());
-    assert_too_large(&bytes, &ReadOptions::default());
+    assert_check_too_large(&bytes, &ReadOptions::default());
     // Entity-encoded digits are decoded before counting.
     let bytes = replace_entry(
         &ods,
         "content.xml",
         doc(r#"table:number-rows-repeated="&#49;000000""#).as_bytes(),
     );
-    assert_too_large(&bytes, &ReadOptions::default());
+    assert_check_too_large(&bytes, &ReadOptions::default());
 }
 
 #[test]
