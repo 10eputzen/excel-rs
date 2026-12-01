@@ -1,0 +1,63 @@
+name: Release crate
+
+# Publishes crates/core (excel-rs-core) from main to crates.io and creates the
+# tag excel-rs-core-v<version>. Start it by hand (workflow_dispatch) after the
+# version bump in the root Cargo.toml is merged.
+#
+# crates.io authenticates the job through trusted publishing (OIDC, environment
+# `crates-io`). A crate's first version cannot be published that way: for it,
+# the repository secret CARGO_REGISTRY_TOKEN holds a token limited to this
+# crate. Delete the secret once trusted publishing is set up on crates.io.
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: release-crate
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment: crates-io
+    permissions:
+      contents: write # tag
+      id-token: write # trusted publishing
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Only from main
+        run: test "$GITHUB_REF" = refs/heads/main
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
+      - id: v
+        name: Version must not be released yet
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "excel-rs-core") | .version')
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/excel-rs-core-v$v" >/dev/null 2>&1; then
+            echo "excel-rs-core $v is already released, bump the version first"; exit 1
+          fi
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+      - run: cargo test -p excel-rs-core --locked
+      - run: cargo publish -p excel-rs-core --locked --dry-run
+      - name: Token for the first version
+        id: token
+        env:
+          TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+        run: echo "present=${TOKEN:+yes}" >> "$GITHUB_OUTPUT"
+      - uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+        if: steps.token.outputs.present != 'yes'
+        id: auth
+      - run: cargo publish -p excel-rs-core --locked
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token || secrets.CARGO_REGISTRY_TOKEN }}
+      - name: Tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.v.outputs.version }}
+        run: gh api "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/excel-rs-core-v$VERSION" -f "sha=$GITHUB_SHA"

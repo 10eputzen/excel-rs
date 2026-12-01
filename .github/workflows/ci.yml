@@ -34,6 +34,7 @@ jobs:
       - run: cargo fmt --all --check
         if: runner.os == 'Linux'
       - run: cargo clippy --all-targets --locked -- -D warnings
+      - run: cargo clippy -p excel-rs-core --no-default-features --locked -- -D warnings
       - run: cargo clippy -p excel-rs-wasm --target wasm32-unknown-unknown --locked -- -D warnings
       - run: cargo test --locked
 

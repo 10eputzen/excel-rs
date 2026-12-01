@@ -1,16 +1,24 @@
 [package]
 name = "excel-rs-core"
-description = "Read and write spreadsheets (xlsx, xls, xlsb, ods, csv)"
+description = "Read and write spreadsheets (xlsx, xls, xlsb, ods, csv), with checks against files that make calamine allocate gigabytes"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
 rust-version.workspace = true
-publish = false
+readme = "README.md"
+keywords = ["excel", "xlsx", "spreadsheet", "calamine", "csv"]
+categories = ["parser-implementations", "encoding"]
+include = ["src/**/*.rs", "README.md", "LICENSE-*"]
+
+[features]
+default = ["write"]
+## Writing xlsx files (`write_xlsx_json`).
+write = ["dep:rust_xlsxwriter"]
 
 [dependencies]
 calamine.workspace = true
-rust_xlsxwriter.workspace = true
+rust_xlsxwriter = { workspace = true, optional = true }
 csv.workspace = true
 encoding_rs.workspace = true
 serde.workspace = true
@@ -19,7 +27,7 @@ zip.workspace = true
 quick-xml.workspace = true
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-rust_xlsxwriter = { workspace = true, features = ["wasm"] }
+rust_xlsxwriter = { workspace = true, optional = true, features = ["wasm"] }
 
 [dev-dependencies]
 rust_xlsxwriter.workspace = true
