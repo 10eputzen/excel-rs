@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.1 – 2026-12-04
 
 - Security: calamine 0.39 (advisory [RUSTSEC-2026-0628](https://rustsec.org/advisories/RUSTSEC-2026-0628): crafted xls, xlsb and ods files could panic or allocate without bound). The xls size check now opens the compound file with the same reader as calamine 0.39, so it checks the `Workbook` stream at the root, as calamine does.
 - Rust: the core is ready for crates.io as [`excel-rs-core`](crates/core/README.md). Besides `read_sheet` it offers `check`, the size checks alone for programs that open files with calamine themselves, and `decode_text` and `detect_delimiter` for csv files. Writing is behind the default feature `write`. The npm package is unchanged.
