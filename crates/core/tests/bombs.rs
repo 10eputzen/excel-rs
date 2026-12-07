@@ -377,10 +377,23 @@ fn xls_cyclic_directory_chain() {
 fn xls_fat_sector_listed_twice() {
     // Repeating FAT sectors in the DIFAT would multiply calamine's FAT table.
     let mut bytes = xls(1, &[number(0, 0)]);
-    let first = bytes[76..80].to_vec();
-    bytes[80..84].copy_from_slice(&first);
+    assert_eq!(bytes[76..80], [0; 4], "first FAT sector is sector 0");
+    bytes[80..84].copy_from_slice(&1u32.to_le_bytes());
+    bytes[84..88].copy_from_slice(&1u32.to_le_bytes());
     let err = read_sheet(&bytes, &ReadOptions::default()).unwrap_err();
     assert_eq!(err.code, ErrorCode::CorruptFile, "{}", err.message);
+}
+
+#[test]
+fn xls_difat_padded_with_sector_zero() {
+    // Some writers pad the DIFAT with zeros instead of FREE_SECTOR. Since
+    // cfb 0.17 these repeats of sector 0 are skipped, not read again, so the
+    // FAT stays one sector.
+    let mut bytes = xls(1, &[number(0, 0)]);
+    assert_eq!(bytes[76..80], [0; 4], "first FAT sector is sector 0");
+    bytes[80..512].fill(0);
+    let sheet = read_sheet(&bytes, &ReadOptions::default()).unwrap();
+    assert_eq!(sheet.rows.len(), 1);
 }
 
 #[test]

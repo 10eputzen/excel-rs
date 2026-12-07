@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.2 – 2026-12-07
+
+- xlsb: cells stored as compact records (written by some tools such as SheetJS, not by Excel) are read. Before, most of their values were empty ([#14](https://github.com/10eputzen/excel-rs/issues/14)). This comes with calamine 0.40.
+- Dependencies: rust_xlsxwriter 0.105, zip and cfb updated.
+
 ## 0.5.1 – 2026-12-04
 
 - Security: calamine 0.39 (advisory [RUSTSEC-2026-0628](https://rustsec.org/advisories/RUSTSEC-2026-0628): crafted xls, xlsb and ods files could panic or allocate without bound). The xls size check now opens the compound file with the same reader as calamine 0.39, so it checks the `Workbook` stream at the root, as calamine does.
