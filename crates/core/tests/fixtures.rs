@@ -12,6 +12,7 @@ fn reads_reference_files() {
         "reference-libreoffice.xlsx",
         "reference-libreoffice.xls",
         "reference-libreoffice.ods",
+        "reference-sheetjs.xlsb",
     ] {
         let data = read_sheet(&fixture(file), &ReadOptions::default()).unwrap();
         assert_eq!(data.sheet_names, ["Daten", "Zweite"], "{file}");

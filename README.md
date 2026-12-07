@@ -285,7 +285,6 @@ try {
 
 ## Known limitations
 
-- xlsb files that use compact cell records (written by some third-party tools, not by Excel) lose most cell values.
 - Password-protected files are not supported (`CORRUPT_FILE`).
 - Numbers are written with 15 significant digits, like Excel keeps them.
 - No formulas, styles beyond the header row, images or charts when writing.
