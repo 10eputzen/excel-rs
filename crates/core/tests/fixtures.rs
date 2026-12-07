@@ -13,6 +13,7 @@ fn reads_reference_files() {
         "reference-libreoffice.xlsx",
         "reference-libreoffice.xls",
         "reference-libreoffice.ods",
+        "reference-sheetjs.xlsb",
     ] {
         let data = read_sheet(&fixture(file), &ReadOptions::default()).unwrap();
         assert_eq!(data.sheet_names, ["Daten", "Zweite"], "{file}");
@@ -34,8 +35,8 @@ fn reads_reference_files() {
 #[test]
 fn xls_with_end_of_chain_fat_padding_is_read() {
     // SheetJS pads the last FAT sector with end-of-chain instead of free
-    // entries; calamine 0.39 (through cfb) rejects that as "Malformed FAT".
-    // Read since 0.4.0, broken in 0.5.1.
+    // entries. cfb 0.16 (calamine 0.39, excel-rs 0.5.1) rejected that as
+    // "Malformed FAT"; cfb 0.17 (0.5.2) reads it. Guards the next cfb update.
     let bytes = fixture("reference-sheetjs.xls");
     excel_rs_core::check::check_xls(&bytes, 1_000, 1_000).unwrap();
     let data = read_sheet(&bytes, &ReadOptions::default()).unwrap();

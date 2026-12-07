@@ -2,7 +2,8 @@
 
 ## 0.5.2 – 2026-12-07
 
-- Fixed (xls): files written by SheetJS failed with `CORRUPT_FILE` ("no readable workbook stream") since 0.5.1. SheetJS pads the file allocation table of small files with end-of-chain entries instead of free ones, which calamine 0.39 rejects. These entries are now treated as free before the file is read; they point past the end of the file, so no data changes.
+- xlsb: cells stored as compact records (written by some tools such as SheetJS, not by Excel) are read. Before, most of their values were empty ([#14](https://github.com/10eputzen/excel-rs/issues/14)). This comes with calamine 0.40.
+- Dependencies: rust_xlsxwriter 0.105, zip and cfb updated.
 
 ## 0.5.1 – 2026-12-04
 

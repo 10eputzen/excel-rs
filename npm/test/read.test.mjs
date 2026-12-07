@@ -34,9 +34,8 @@ for (const file of [
   });
 }
 
-// SheetJS writes xlsb "short" cell records (no column index), which the parser
-// does not support yet. Files written by Excel need to be verified separately.
-test('reads xlsb written by SheetJS', { todo: 'short cell records (BrtShort*) are not supported yet' }, () => {
+// SheetJS writes xlsb "short" cell records (no column index), read since calamine 0.40 (#14).
+test('#14: reads xlsb written by SheetJS (short cell records)', () => {
   assert.deepEqual(plain(readSheet(fixture('reference-sheetjs.xlsb')).rows), REFERENCE);
 });
 
