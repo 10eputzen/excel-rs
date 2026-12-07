@@ -82,40 +82,38 @@ fn fat_padding_offsets(bytes: &[u8]) -> Option<Vec<usize>> {
         (start.checked_add(sector_len)? <= bytes.len()).then_some(start)
     };
 
-    // FAT sector ids in order: header DIFAT, then the DIFAT sector chain.
-    let num_fat_sectors = u32_at(bytes, 44)? as usize;
-    let mut fat_sectors = Vec::new();
-    for i in 0..HEADER_DIFAT_ENTRIES.min(num_fat_sectors) {
-        fat_sectors.push(u32_at(bytes, 76 + 4 * i)?);
-    }
+    // Only the last FAT sector can hold padding. A FAT with more sectors than
+    // the file needs is left to `cfb`, which bounds the work on hostile input.
     let per_sector = sector_len / 4;
-    let mut difat = u32_at(bytes, 68)?;
-    // Each DIFAT sector is visited at most once, so a cycle ends the walk.
-    let mut steps = 0;
-    while fat_sectors.len() < num_fat_sectors && difat <= MAX_REGULAR_SECTOR {
-        steps += 1;
-        if steps > num_sectors {
-            return None;
-        }
-        let start = sector(difat)?;
-        for i in 0..per_sector - 1 {
-            if fat_sectors.len() == num_fat_sectors {
-                break;
-            }
-            fat_sectors.push(u32_at(bytes, start + 4 * i)?);
-        }
-        difat = u32_at(bytes, start + 4 * (per_sector - 1))?;
+    let num_fat_sectors = u32_at(bytes, 44)? as usize;
+    if num_fat_sectors == 0 || num_fat_sectors != num_sectors.div_ceil(per_sector) {
+        return None;
     }
+    let last = num_fat_sectors - 1;
+    let last_id = if last < HEADER_DIFAT_ENTRIES {
+        u32_at(bytes, 76 + 4 * last)?
+    } else {
+        // Walk the DIFAT chain to the sector that lists the last FAT sector;
+        // the hop count is fixed by `last`, so a cycle cannot loop.
+        let per_difat = per_sector - 1;
+        let (hops, index) = (
+            (last - HEADER_DIFAT_ENTRIES) / per_difat,
+            (last - HEADER_DIFAT_ENTRIES) % per_difat,
+        );
+        let mut difat = u32_at(bytes, 68)?;
+        for _ in 0..hops {
+            difat = u32_at(bytes, sector(difat)? + 4 * per_difat)?;
+        }
+        u32_at(bytes, sector(difat)? + 4 * index)?
+    };
 
+    let start = sector(last_id)?;
+    let first_entry = last * per_sector;
     let mut offsets = Vec::new();
-    for (n, &id) in fat_sectors.iter().enumerate() {
-        let start = sector(id)?;
-        for i in 0..per_sector {
-            let entry = n * per_sector + i;
-            let at = start + 4 * i;
-            if entry >= num_sectors && u32_at(bytes, at)? == END_OF_CHAIN {
-                offsets.push(at);
-            }
+    for i in num_sectors.saturating_sub(first_entry)..per_sector {
+        let at = start + 4 * i;
+        if u32_at(bytes, at)? == END_OF_CHAIN {
+            offsets.push(at);
         }
     }
     Some(offsets)
