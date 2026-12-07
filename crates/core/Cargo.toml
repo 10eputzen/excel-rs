@@ -18,6 +18,7 @@ write = ["dep:rust_xlsxwriter"]
 
 [dependencies]
 calamine.workspace = true
+cfb.workspace = true
 rust_xlsxwriter = { workspace = true, optional = true }
 csv.workspace = true
 encoding_rs.workspace = true
@@ -32,5 +33,4 @@ rust_xlsxwriter = { workspace = true, optional = true, features = ["wasm"] }
 [dev-dependencies]
 rust_xlsxwriter.workspace = true
 zip.workspace = true
-cfb.workspace = true
 proptest.workspace = true
