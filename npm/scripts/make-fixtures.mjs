@@ -35,6 +35,8 @@ XLSX.utils.book_append_sheet(wb, ws2, 'Zweite');
 
 XLSX.writeFile(wb, path.join(fixtures, 'reference-sheetjs.xlsx'));
 XLSX.writeFile(wb, path.join(fixtures, 'reference-sheetjs.xlsb'));
+// SheetJS pads the FAT of small xls files with end-of-chain entries.
+XLSX.writeFile(wb, path.join(fixtures, 'reference-sheetjs.xls'), { bookType: 'biff8' });
 
 // LibreOffice: convert the SheetJS file to xlsx, xls and ods.
 const src = path.join(tmp, 'reference.xlsx');
