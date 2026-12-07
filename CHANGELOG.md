@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.2 – 2026-12-07
+
+- Fixed (xls): files written by SheetJS failed with `CORRUPT_FILE` ("no readable workbook stream") since 0.5.1. SheetJS pads the file allocation table of small files with end-of-chain entries instead of free ones, which calamine 0.39 rejects. These entries are now treated as free before the file is read; they point past the end of the file, so no data changes.
+
 ## 0.5.1 – 2026-12-04
 
 - Security: calamine 0.39 (advisory [RUSTSEC-2026-0628](https://rustsec.org/advisories/RUSTSEC-2026-0628): crafted xls, xlsb and ods files could panic or allocate without bound). The xls size check now opens the compound file with the same reader as calamine 0.39, so it checks the `Workbook` stream at the root, as calamine does.

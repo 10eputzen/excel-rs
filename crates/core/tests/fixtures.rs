@@ -9,6 +9,7 @@ fn fixture(name: &str) -> Vec<u8> {
 fn reads_reference_files() {
     for file in [
         "reference-sheetjs.xlsx",
+        "reference-sheetjs.xls",
         "reference-libreoffice.xlsx",
         "reference-libreoffice.xls",
         "reference-libreoffice.ods",
@@ -28,6 +29,17 @@ fn reads_reference_files() {
         assert_eq!(data.rows[1][4], Value::Number(2469.12), "{file}");
         assert_eq!(data.rows[3][5], Value::String("Ende".into()), "{file}");
     }
+}
+
+#[test]
+fn xls_with_end_of_chain_fat_padding_is_read() {
+    // SheetJS pads the last FAT sector with end-of-chain instead of free
+    // entries; calamine 0.39 (through cfb) rejects that as "Malformed FAT".
+    // Read since 0.4.0, broken in 0.5.1.
+    let bytes = fixture("reference-sheetjs.xls");
+    excel_rs_core::check::check_xls(&bytes, 1_000, 1_000).unwrap();
+    let data = read_sheet(&bytes, &ReadOptions::default()).unwrap();
+    assert_eq!(data.sheet_names, ["Daten", "Zweite"]);
 }
 
 #[test]
@@ -71,6 +83,7 @@ fn truncated_input_is_an_error_not_a_panic() {
         "reference-libreoffice.xls",
         "reference-libreoffice.ods",
         "reference-sheetjs.xlsb",
+        "reference-sheetjs.xls",
     ] {
         let bytes = fixture(file);
         for len in (0..bytes.len()).step_by(97) {

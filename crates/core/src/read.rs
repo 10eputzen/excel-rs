@@ -114,7 +114,14 @@ fn read_sheet_inner(bytes: &[u8], opts: &ReadOptions) -> Result<SheetData> {
         }
         Format::Xlsx => read_xlsx(bytes, opts),
         Format::Xlsb => read_xlsb(bytes, opts),
-        Format::Xls => from_workbook(Xls::new(Cursor::new(bytes)).map_err(Error::corrupt)?, opts),
+        Format::Xls => {
+            // calamine (through `cfb`) rejects the FAT padding SheetJS writes.
+            let bytes = crate::ole::repair_fat_padding(bytes);
+            from_workbook(
+                Xls::new(Cursor::new(&*bytes)).map_err(Error::corrupt)?,
+                opts,
+            )
+        }
         Format::Ods => from_workbook(Ods::new(Cursor::new(bytes)).map_err(Error::corrupt)?, opts),
     }
 }

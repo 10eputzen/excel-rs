@@ -61,11 +61,13 @@ impl Budget {
 /// Mirrors calamine: the globals substream lists each sheet's offset
 /// (BoundSheet8); every listed sheet is parsed from its offset, so an offset
 /// listed twice is charged twice. Fails closed: whatever cannot be read here is
-/// rejected as corrupt.
+/// rejected as corrupt. FAT padding as SheetJS writes it is accepted here;
+/// calamine itself rejects such files (see `read_sheet`, which repairs them).
 pub fn check_xls(bytes: &[u8], max_rows: usize, max_cells: usize) -> Result<()> {
     let corrupt = |what: &str| Error::corrupt(format!("xls: {what}"));
+    let bytes = crate::ole::repair_fat_padding(bytes);
     let stream =
-        crate::ole::workbook_stream(bytes).map_err(|_| corrupt("no readable workbook stream"))?;
+        crate::ole::workbook_stream(&bytes).map_err(|_| corrupt("no readable workbook stream"))?;
 
     // Globals: collect the sheet offsets up to the first EOF.
     let mut offsets = Vec::new();

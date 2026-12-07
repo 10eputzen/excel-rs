@@ -13,6 +13,7 @@ const REFERENCE = [
 
 for (const file of [
   'reference-sheetjs.xlsx',
+  'reference-sheetjs.xls',
   'reference-libreoffice.xlsx',
   'reference-libreoffice.xls',
   'reference-libreoffice.ods',
