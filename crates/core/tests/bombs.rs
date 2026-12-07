@@ -343,17 +343,16 @@ fn xls_dimensions_start_after_end() {
 
 #[test]
 fn xls_workbook_stream_chosen_like_calamine() {
-    // calamine takes the first directory entry named Workbook, here the one in a
-    // storage. The prescan must check that stream, not the one at the root.
-    let nested = xls_stream(1, &[number(0, 0), number(0xFFFF, 0xFF)]);
-    let root = xls_stream(1, &[number(0, 0)]);
-    let bytes = compound(&[("/A/Workbook", &nested), ("/Workbook", &root)]);
+    // calamine opens the Workbook stream at the root and ignores one in a
+    // storage. The prescan must check that stream, not the nested one.
+    let big = xls_stream(1, &[number(0, 0), number(0xFFFF, 0xFF)]);
+    let small = xls_stream(1, &[number(0, 0)]);
+    let bytes = compound(&[("/A/Workbook", &small), ("/Workbook", &big)]);
     assert_check_too_large(&bytes, &ReadOptions::default());
 
-    let nested = xls_stream(1, &[number(0, 0), number(3, 0)]);
-    let bytes = compound(&[("/A/Workbook", &nested), ("/Workbook", &root)]);
+    let bytes = compound(&[("/A/Workbook", &big), ("/Workbook", &small)]);
     let sheet = read_sheet(&bytes, &ReadOptions::default()).unwrap();
-    assert_eq!(sheet.rows.len(), 4, "calamine read the nested stream");
+    assert_eq!(sheet.rows.len(), 1, "calamine read the root stream");
 }
 
 #[test]
