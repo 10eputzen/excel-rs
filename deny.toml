@@ -3,7 +3,9 @@ targets = ["x86_64-unknown-linux-gnu", "wasm32-unknown-unknown"]
 
 [advisories]
 version = 2
-yanked = "deny"
+# A yank upstream is not a security finding and not caused by a change here:
+# warn, so the nightly run only fails on real advisories.
+yanked = "warn"
 
 [licenses]
 version = 2
