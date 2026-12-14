@@ -4,6 +4,8 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     groups:
       cargo:
         patterns: ["*"]
@@ -11,6 +13,8 @@ updates:
     directory: /npm
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     groups:
       npm:
         patterns: ["*"]
@@ -22,6 +26,8 @@ updates:
     directory: /npm/bench
     schedule:
       interval: monthly
+    cooldown:
+      default-days: 7
     groups:
       bench:
         patterns: ["*"]
@@ -29,3 +35,5 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
