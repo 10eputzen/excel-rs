@@ -73,6 +73,24 @@ fn write_then_read() {
 }
 
 #[test]
+fn custom_number_format_longer_than_excel_allows_is_rejected() {
+    // Fuzz finding: 256 `[` in a column format overflowed calamine's bracket
+    // counter when the written file was read back. Excel allows 255 chars.
+    let ok = "[".repeat(255);
+    let json =
+        format!(r#"[{{"name":"S","columns":[{{"header":"a","format":"{ok}"}}],"rows":[[1]]}}]"#);
+    let bytes = write_xlsx_json(&json).unwrap();
+    read_sheet(&bytes, &ReadOptions::default()).unwrap();
+
+    let long = "[".repeat(256);
+    let json =
+        format!(r#"[{{"name":"S","columns":[{{"header":"a","format":"{long}"}}],"rows":[[1]]}}]"#);
+    let err = write_xlsx_json(&json).unwrap_err();
+    assert_eq!(err.code, excel_rs_core::ErrorCode::InvalidInput);
+    assert!(err.message.contains("255"), "{}", err.message);
+}
+
+#[test]
 fn truncated_input_is_an_error_not_a_panic() {
     // Known parser panic on this prefix; must surface as CORRUPT_FILE.
     let xls = fixture("reference-libreoffice.xls");

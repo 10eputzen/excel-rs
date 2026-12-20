@@ -4,6 +4,9 @@ use serde_json::Value as Json;
 use crate::error::{Error, ErrorCode, Result};
 use crate::value::{is_whole_day, unix_ms_to_serial};
 
+/// Longest number format code Excel accepts.
+const MAX_NUM_FORMAT_CHARS: usize = 255;
+
 /// Excel's built-in "short date" format; displays in the reader's locale.
 const BUILTIN_DATE: u8 = 14;
 /// Excel's built-in "short date + time" format; displays in the reader's locale.
@@ -475,6 +478,13 @@ fn parse_columns(v: Option<&Json>) -> Result<Vec<Column>> {
                         false,
                     ),
                     "" => return Err(Error::invalid(format!("columns[{i}].format is empty"))),
+                    // Excel's limit; longer codes also overflow calamine's
+                    // bracket counter when the file is read back.
+                    custom if custom.chars().count() > MAX_NUM_FORMAT_CHARS => {
+                        return Err(Error::invalid(format!(
+                            "columns[{i}].format must be at most {MAX_NUM_FORMAT_CHARS} characters"
+                        )))
+                    }
                     custom => (Some(Format::new().set_num_format(custom)), false),
                 },
                 Some(_) => {

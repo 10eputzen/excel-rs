@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Writing: a custom number format longer than 255 characters (Excel's limit) fails with `INVALID_INPUT`. Before, the file was written, and reading it back with overflow checks on panicked. Found by fuzzing.
+
 ## 0.5.2 – 2026-12-07
 
 - xlsb: cells stored as compact records (written by some tools such as SheetJS, not by Excel) are read. Before, most of their values were empty ([#14](https://github.com/10eputzen/excel-rs/issues/14)). This comes with calamine 0.40.

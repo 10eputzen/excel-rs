@@ -106,6 +106,7 @@ test('invalid input is rejected with INVALID_INPUT', () => {
     ],
     [{ name: 'S', columns: [], rows: [[day(1800, 1, 1)]] }],
     [{ name: 'S', columns: [], rows: [['x'.repeat(40000)]] }],
+    [{ name: 'S', columns: [{ header: 'a', format: '['.repeat(256) }], rows: [[1]] }],
   ];
   for (const sheets of bad) {
     assert.throws(() => writeXlsx(sheets), { code: 'INVALID_INPUT' }, JSON.stringify(sheets).slice(0, 80));
