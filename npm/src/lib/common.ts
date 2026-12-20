@@ -56,7 +56,7 @@ export interface ColumnSpec {
   width?: number;
   /**
    * `text`, `date` (locale short date), `datetime` (locale date + time)
-   * or an Excel number format such as `'#,##0.00'`.
+   * or an Excel number format such as `'#,##0.00'` (at most 255 characters).
    */
   format?: 'text' | 'date' | 'datetime' | (string & {});
 }
