@@ -73,7 +73,7 @@ const { sheetNames, sheet, rows } = readSheet(readFileSync('orders.xlsx'));
 - The format is detected from the file content (`format: 'auto'`); you can force one with `format`.
 - `rows` starts at cell A1. Every row has the same length; empty cells are `null`.
 - Formula cells return their last calculated value.
-- Date cells become `Date` objects in UTC (Excel stores no time zone: a cell showing `2024-02-29` becomes `2024-02-29T00:00:00.000Z`). Durations (e.g. `[h]:mm`) are returned as a number of days. A time without a date (`08:30`) in xlsx, xls and xlsb is returned as text, `HH:MM` or `HH:MM:SS`.
+- Date cells become `Date` objects in UTC (Excel stores no time zone: a cell showing `2024-02-29` becomes `2024-02-29T00:00:00.000Z`). Durations (e.g. `[h]:mm`) are returned as a number of days. A time without a date (`08:30`) is returned as text, `HH:MM` or `HH:MM:SS`. An ods file does not tell times and durations apart: there, below 24 hours it is a time, otherwise a number of days.
 - xlsx: a whole number in a cell formatted with zeros only (`00000`, typical for postal codes and article numbers) is returned as text with its leading zeros (`"01067"`), as the cell shows it.
 - Merged cells: the value is in the top-left cell; the other cells are `null`.
 - Error cells (`#DIV/0!` …) are `null`.
@@ -289,7 +289,7 @@ try {
 - Numbers are written with 15 significant digits, like Excel keeps them.
 - No formulas, styles beyond the header row, images or charts when writing.
 - The whole file is held in memory.
-- Files from Google Sheets are not yet part of the test suite.
+- Google Sheets stores booleans as 1 and 0 in ods and error values as text in xlsx, and they are returned that way ([details](fixtures/google/SOURCES.md)). Its xlsx is the better choice for imports.
 
 ## Development
 

@@ -1,5 +1,5 @@
-//! Golden files: spreadsheets saved by Microsoft Excel (see
-//! `fixtures/excel/SOURCES.md`), each with the expected result of reading every
+//! Golden files: spreadsheets saved by Microsoft Excel and downloaded from Google
+//! Sheets (see `SOURCES.md` in `fixtures/excel` and `fixtures/google`), each with the expected result of reading every
 //! sheet in `<file>.json`. A change in parsing shows up as a diff.
 //!
 //! Regenerate after an intended change, then review the diff:
@@ -53,7 +53,18 @@ fn snapshot(bytes: &[u8]) -> String {
 
 #[test]
 fn excel_files_match_golden_results() {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/excel");
+    check("excel", 10);
+}
+
+#[test]
+fn google_sheets_files_match_golden_results() {
+    check("google", 4);
+}
+
+fn check(dir: &str, at_least: usize) {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures")
+        .join(dir);
     let update = std::env::var_os("UPDATE_GOLDEN").is_some();
     let mut files: Vec<_> = std::fs::read_dir(&dir)
         .unwrap()
@@ -61,12 +72,12 @@ fn excel_files_match_golden_results() {
         .filter(|p| {
             matches!(
                 p.extension().and_then(|e| e.to_str()),
-                Some("xlsx" | "xls" | "xlsb")
+                Some("xlsx" | "xls" | "xlsb" | "ods" | "csv")
             )
         })
         .collect();
     files.sort();
-    assert!(files.len() >= 10, "fixtures missing");
+    assert!(files.len() >= at_least, "fixtures missing");
     let mut failed = Vec::new();
     for file in files {
         let got = snapshot(&std::fs::read(&file).unwrap());

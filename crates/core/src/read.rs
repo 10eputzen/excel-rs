@@ -8,7 +8,7 @@ use crate::check::{check, Limits};
 use crate::csv_read::{read_csv, CsvOptions};
 use crate::detect::{detect, Format};
 use crate::error::{Error, ErrorCode, Result};
-use crate::value::{civil_to_unix_ms, parse_iso_datetime, Value};
+use crate::value::{civil_to_unix_ms, parse_iso_datetime, parse_iso_duration, Value};
 
 /// Which worksheet to read.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -190,13 +190,28 @@ fn time_of_day(dt: &calamine::ExcelDateTime) -> Option<Value> {
     if dt.is_duration() || !(fraction > 0.0 && fraction < 1.0) || !before_epoch {
         return None;
     }
-    let seconds = ((fraction * 86_400.0).round() as u32).min(86_399);
+    Some(time_text(fraction * 86_400.0))
+}
+
+/// Seconds since midnight as `HH:MM` or `HH:MM:SS`.
+fn time_text(seconds: f64) -> Value {
+    let seconds = (seconds.round() as u32).min(86_399);
     let (h, m, s) = (seconds / 3600, seconds / 60 % 60, seconds % 60);
-    Some(Value::String(if s == 0 {
+    Value::String(if s == 0 {
         format!("{h:02}:{m:02}")
     } else {
         format!("{h:02}:{m:02}:{s:02}")
-    }))
+    })
+}
+
+/// A time in an ods file, which stores times of day and durations alike: below 24
+/// hours it is a time of day, otherwise a duration as a number of days.
+fn iso_duration(text: &str) -> Value {
+    match parse_iso_duration(text) {
+        Some(s) if (0.0..86_400.0).contains(&s) => time_text(s),
+        Some(s) => Value::Number(s / 86_400.0),
+        None => Value::String(text.to_owned()),
+    }
 }
 
 fn read_xlsb(bytes: &[u8], opts: &ReadOptions) -> Result<SheetData> {
@@ -341,7 +356,7 @@ fn convert(data: &Data) -> Value {
         Data::DateTimeIso(s) => parse_iso_datetime(s)
             .map(Value::Date)
             .unwrap_or_else(|| Value::String(s.clone())),
-        Data::DurationIso(s) => Value::String(s.clone()),
+        Data::DurationIso(s) => iso_duration(s),
     }
 }
 
@@ -360,14 +375,22 @@ fn convert_ref(data: &DataRef<'_>) -> Value {
         DataRef::DateTimeIso(s) => parse_iso_datetime(s)
             .map(Value::Date)
             .unwrap_or_else(|| Value::String(s.clone())),
-        DataRef::DurationIso(s) => Value::String(s.clone()),
+        DataRef::DurationIso(s) => iso_duration(s),
     }
 }
 
 /// Uses calamine's conversion so the workbook's 1900/1904 date system is respected.
 fn excel_datetime_to_ms(dt: &calamine::ExcelDateTime) -> f64 {
     let (y, mo, d, h, mi, s, ms) = dt.to_ymd_hms_milli();
-    civil_to_unix_ms(y as i64, mo as u32, d as u32)
+    let exact = civil_to_unix_ms(y as i64, mo as u32, d as u32)
         + ((h as f64 * 60.0 + mi as f64) * 60.0 + s as f64) * 1000.0
-        + ms as f64
+        + ms as f64;
+    // Google Sheets writes 10 significant digits, five of them after the point: steps of
+    // 0.86 seconds, so the milliseconds only show the rounding.
+    let days = dt.as_f64();
+    if (days * 1e5).round() / 1e5 == days {
+        (exact / 1000.0).round() * 1000.0
+    } else {
+        exact
+    }
 }

@@ -79,6 +79,30 @@ pub fn parse_iso_datetime(s: &str) -> Option<f64> {
     Some(ms)
 }
 
+/// Parses an ISO 8601 duration in days, hours, minutes and seconds (`PT08H30M00S`), as
+/// ods files store times, to seconds.
+pub fn parse_iso_duration(s: &str) -> Option<f64> {
+    let (sign, s) = match s.strip_prefix('-') {
+        Some(rest) => (-1.0, rest),
+        None => (1.0, s),
+    };
+    let (days, time) = s.strip_prefix('P')?.split_once('T')?;
+    let mut total = match days.strip_suffix('D') {
+        Some(d) => d.parse::<u32>().ok()? as f64 * 86_400.0,
+        None if days.is_empty() => 0.0,
+        None => return None,
+    };
+    let mut rest = time;
+    for (unit, seconds) in [('H', 3600.0), ('M', 60.0), ('S', 1.0)] {
+        if let Some((n, after)) = rest.split_once(unit) {
+            let digits = n.bytes().all(|b| b.is_ascii_digit() || b == b'.');
+            total += n.parse::<f64>().ok().filter(|_| digits)? * seconds;
+            rest = after;
+        }
+    }
+    (rest.is_empty() && !time.is_empty()).then_some(sign * total)
+}
+
 /// Unix milliseconds of midnight UTC on the given calendar day.
 pub fn civil_to_unix_ms(y: i64, m: u32, d: u32) -> f64 {
     days_from_civil(y, m, d) as f64 * MS_PER_DAY
@@ -121,6 +145,18 @@ mod tests {
         );
         assert_eq!(parse_iso_datetime("nope"), None);
         assert_eq!(parse_iso_datetime("2024-13-01"), None);
+    }
+
+    #[test]
+    fn iso_durations() {
+        assert_eq!(parse_iso_duration("PT08H30M00S"), Some(30_600.0));
+        assert_eq!(parse_iso_duration("PT36H00M01.5S"), Some(129_601.5));
+        assert_eq!(parse_iso_duration("-P1DT1M"), Some(-86_460.0));
+        for bad in [
+            "", "P1D", "PT", "P1YT1H", "PT1", "PT1M1H", "PT-1H", "PTinfS",
+        ] {
+            assert_eq!(parse_iso_duration(bad), None, "{bad}");
+        }
     }
 
     #[test]

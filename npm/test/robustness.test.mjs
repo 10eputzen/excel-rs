@@ -11,6 +11,7 @@ const spreadsheet = /\.(xlsx|xls|xlsb|ods|csv)$/;
 const files = [
   ...readdirSync(fixturesDir).filter((f) => spreadsheet.test(f)),
   ...readdirSync(`${fixturesDir}/excel`).filter((f) => spreadsheet.test(f)).map((f) => `excel/${f}`),
+  ...readdirSync(`${fixturesDir}/google`).filter((f) => spreadsheet.test(f)).map((f) => `google/${f}`),
 ];
 
 /** Reading must either succeed or throw an ExcelError, never anything else. */
