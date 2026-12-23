@@ -58,3 +58,10 @@ test('readSheetAsync reads a view of a larger buffer', async () => {
   assert.deepEqual(await readSheetAsync(padded.subarray(1000, 1000 + xlsx.length)), readSheet(xlsx));
   assert.equal(padded.buffer.byteLength, xlsx.length + 2000);
 });
+
+test('#16: a result larger than one chunk keeps every row in order', async () => {
+  const rows = Array.from({ length: 30_000 }, (_, i) => [i, `Zeile ${i} mit Text für mehrere Pakete`, new Date(Date.UTC(2024, 0, 1 + (i % 300)))]);
+  const file = lib.writeXlsx([{ name: 'S', columns: [], rows }]);
+  assert.deepEqual(lib.readSheet(file).rows, rows);
+  assert.deepEqual(await lib.readSheetAsync(file), { sheetNames: ['S'], sheet: 'S', rows });
+});

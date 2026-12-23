@@ -4,8 +4,8 @@
  */
 import { Worker } from 'node:worker_threads';
 import path from 'node:path';
-import { ExcelError, checkInput, parseSheet, readSheetWith, toExcelError, writeXlsxWith } from './common';
-import type { ReadOptions, SheetResult, SheetSpec, WasmApi } from './common';
+import { ExcelError, addRows, checkInput, parseSheet, readSheetWith, toExcelError, writeXlsxWith } from './common';
+import type { Cell, ReadOptions, SheetResult, SheetSpec, WasmApi } from './common';
 import { LOCALES, applySchema, validateSchema } from './schema';
 import type { Locale, Schema, SchemaResult } from './schema';
 import type { WorkerReply } from './worker';
@@ -100,19 +100,19 @@ export async function readSheetAsync(
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 0 || timeoutMs > 2_147_483_647) {
     throw new ExcelError('INVALID_INPUT', 'timeoutMs must be an integer from 0 to 2147483647');
   }
-  if (!('schema' in rest)) return parseSheet(await readInWorker(checkInput(input, rest), rest, timeoutMs));
+  if (!('schema' in rest)) return readInWorker(checkInput(input, rest), rest, timeoutMs);
   const { schema, maxErrors = 1000, headerRow = 1, locale = 'de', ...readOptions } = rest;
   checkSchemaOptions(headerRow, locale);
   validateSchema(schema);
   if (!Number.isSafeInteger(maxErrors) || maxErrors < 0) {
     throw new ExcelError('INVALID_INPUT', 'maxErrors must be a non-negative integer');
   }
-  const json = await readInWorker(checkInput(input, readOptions), readOptions, timeoutMs);
-  return applySchema(parseSheet(json).rows, schema, maxErrors, headerRow, locale);
+  const { rows } = await readInWorker(checkInput(input, readOptions), readOptions, timeoutMs);
+  return applySchema(rows, schema, maxErrors, headerRow, locale);
 }
 
-/** Runs the reader in a worker thread and resolves with its JSON result. */
-function readInWorker(bytes: Uint8Array, options: ReadOptions, timeoutMs: number): Promise<string> {
+/** Runs the reader in a worker thread and resolves with its result. */
+function readInWorker(bytes: Uint8Array, options: ReadOptions, timeoutMs: number): Promise<SheetResult> {
   return new Promise((resolve, reject) => {
     // The thread gets its own copy of exactly these bytes (not of a larger
     // buffer they may be a view of); the caller's buffer stays usable.
@@ -134,8 +134,14 @@ function readInWorker(bytes: Uint8Array, options: ReadOptions, timeoutMs: number
       : undefined;
     worker.once('message', (reply: WorkerReply) =>
       finish(() => {
-        if ('json' in reply) resolve(reply.json);
-        else if ('error' in reply) reject(toExcelError(reply.error));
+        if ('head' in reply) {
+          const rows: Cell[][] = [];
+          reply.chunks.forEach((json, i) => {
+            reply.chunks[i] = ''; // not needed any more once parsed
+            addRows(rows, json);
+          });
+          resolve(parseSheet(reply.head, rows));
+        } else if ('error' in reply) reject(toExcelError(reply.error));
         else reject(new ExcelError('CORRUPT_FILE', `internal error: ${reply.trap}`));
       }),
     );

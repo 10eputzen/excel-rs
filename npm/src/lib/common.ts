@@ -115,7 +115,8 @@ export class ExcelError extends Error {
 
 /** The functions exported by the generated WebAssembly bindings. */
 export interface WasmApi {
-  readSheet(bytes: Uint8Array, opts: string): string;
+  /** Hands the rows to `sink` in chunks of JSON; returns the sheet names as JSON. */
+  readSheet(bytes: Uint8Array, opts: string, sink: { rows: (json: string) => unknown }): string;
   writeXlsx(sheets: string): Uint8Array;
   memoryBytes(): number;
   __wbg_reset_state(): void;
@@ -197,7 +198,9 @@ function oneOf(name: string, value: unknown, allowed: readonly string[]): void {
 /** `readSheet` on a loaded WebAssembly instance. */
 export function readSheetWith(api: WasmApi, input: Uint8Array | ArrayBuffer, options: ReadOptions): SheetResult {
   const bytes = checkInput(input, options);
-  return parseSheet(call(api, () => api.readSheet(bytes, JSON.stringify(options)), 'CORRUPT_FILE'));
+  const rows: Cell[][] = [];
+  const sink = { rows: (json: string) => addRows(rows, json) };
+  return parseSheet(call(api, () => api.readSheet(bytes, JSON.stringify(options), sink), 'CORRUPT_FILE'), rows);
 }
 
 /** Validates the options and the input size; returns the input as bytes. */
@@ -212,16 +215,21 @@ export function checkInput(input: Uint8Array | ArrayBuffer, options: ReadOptions
   return bytes;
 }
 
-/** The result of the WebAssembly `readSheet` as JavaScript values. */
-export function parseSheet(json: string): SheetResult {
-  const result = JSON.parse(json) as { sheetNames: string[]; sheet: string; rows: unknown[][] };
-  for (const row of result.rows) {
+/** Adds a chunk of rows from the WebAssembly `readSheet` to `rows` as JavaScript values. */
+export function addRows(rows: Cell[][], json: string): void {
+  for (const row of JSON.parse(json) as unknown[][]) {
     for (let i = 0; i < row.length; i++) {
       const v = row[i];
       if (v !== null && typeof v === 'object') row[i] = new Date((v as { d: number }).d);
     }
+    rows.push(row as Cell[]);
   }
-  return result as SheetResult;
+}
+
+/** The result of the WebAssembly `readSheet` with the rows it handed over. */
+export function parseSheet(head: string, rows: Cell[][]): SheetResult {
+  const { sheetNames, sheet } = JSON.parse(head) as { sheetNames: string[]; sheet: string };
+  return { sheetNames, sheet, rows };
 }
 
 /** `writeXlsx` on a loaded WebAssembly instance. */

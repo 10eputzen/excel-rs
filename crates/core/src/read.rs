@@ -149,7 +149,7 @@ fn read_xlsx(bytes: &[u8], opts: &ReadOptions) -> Result<SheetData> {
         .iter()
         .map(|style| zero_pad_width(&style.number_format.as_ref()?.format_code))
         .collect();
-    let mut grid = SparseGrid::new(opts);
+    let mut grid = Grid::new(opts);
     while let Some((cell, style)) = reader.next_cell_with_style_id().map_err(Error::corrupt)? {
         let width = zero_pad.get(style).copied().flatten();
         let value = match (width, cell.get_value()) {
@@ -219,7 +219,7 @@ fn read_xlsb(bytes: &[u8], opts: &ReadOptions) -> Result<SheetData> {
     let sheet_names = wb.sheet_names();
     let sheet = select_sheet(wb.sheets_metadata(), &opts.sheet)?;
     let mut reader = wb.worksheet_cells_reader(&sheet).map_err(Error::corrupt)?;
-    let mut grid = SparseGrid::new(opts);
+    let mut grid = Grid::new(opts);
     while let Some(cell) = reader.next_cell().map_err(Error::corrupt)? {
         grid.push(cell.get_position(), convert_ref(cell.get_value()))?;
     }
@@ -230,23 +230,22 @@ fn read_xlsb(bytes: &[u8], opts: &ReadOptions) -> Result<SheetData> {
     })
 }
 
-/// Collects non-empty cells and enforces the row and cell limits on the
-/// dense result size before it is allocated.
-struct SparseGrid {
-    cells: Vec<(u32, u32, Value)>,
+/// Collects the cells row by row and enforces the row and cell limits on the
+/// dense result size before it grows. Rows are only as long as their last
+/// cell until the end, so the cells are never held twice.
+struct Grid {
+    rows: Vec<Vec<Value>>,
     seen: usize,
-    rows: usize,
     cols: usize,
     max_rows: usize,
     max_cells: usize,
 }
 
-impl SparseGrid {
+impl Grid {
     fn new(opts: &ReadOptions) -> Self {
-        SparseGrid {
-            cells: Vec::new(),
+        Grid {
+            rows: Vec::new(),
             seen: 0,
-            rows: 0,
             cols: 0,
             max_rows: opts.max_rows,
             max_cells: opts.max_cells,
@@ -266,19 +265,31 @@ impl SparseGrid {
         if value == Value::Empty {
             return Ok(());
         }
-        self.rows = self.rows.max(r as usize + 1);
-        self.cols = self.cols.max(c as usize + 1);
-        check_limits(self.rows, self.cols, self.max_rows, self.max_cells)?;
-        self.cells.push((r, c, value));
+        let (r, c) = (r as usize, c as usize);
+        let rows = self.rows.len().max(r + 1);
+        self.cols = self.cols.max(c + 1);
+        check_limits(rows, self.cols, self.max_rows, self.max_cells)?;
+        if rows > self.rows.len() {
+            self.rows.resize_with(rows, Vec::new);
+        }
+        let row = &mut self.rows[r];
+        if row.is_empty() {
+            // Most rows are as long as the longest so far.
+            row.reserve_exact(self.cols);
+        }
+        if c >= row.len() {
+            row.resize(c + 1, Value::Empty);
+        }
+        row[c] = value;
         Ok(())
     }
 
-    fn into_rows(self) -> Vec<Vec<Value>> {
-        let mut out = vec![vec![Value::Empty; self.cols]; self.rows];
-        for (r, c, v) in self.cells {
-            out[r as usize][c as usize] = v;
+    fn into_rows(mut self) -> Vec<Vec<Value>> {
+        for row in &mut self.rows {
+            row.reserve_exact(self.cols - row.len());
+            row.resize(self.cols, Value::Empty);
         }
-        out
+        self.rows
     }
 }
 
