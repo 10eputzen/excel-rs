@@ -1,0 +1,45 @@
+{
+  "sheetNames": ["Data","Merged & gaps","Größen 📐","Empty"],
+  "sheets": {
+    "Data": [
+      ["Kind","Value","Formula"],
+      ["date",{"d":1767225600000.0},{"d":1769904000000.0}],
+      ["date, default format",{"d":1772236800000.0},null],
+      ["date and time",{"d":1767274200000.0},{"d":1774751415000.0}],
+      ["time","08:30",{"d":1774751414976.0}],
+      ["duration",1.5,null],
+      ["whole number",-42.0,-84.0],
+      ["decimal",1234.56,0.3333333333],
+      ["currency",19.9,null],
+      ["percent",0.075,null],
+      ["leading zeros",1067.0,null],
+      ["number as text","00123",null],
+      ["boolean",1.0,0.0],
+      ["error",null,null],
+      ["line break","first\nsecond","a, b"],
+      ["quotes and umlauts","\"Größe\", <b> & 🙂"," spaces "],
+      ["many digits",123456789012345.0,1.2e-7]
+    ],
+    "Empty": [],
+    "Größen 📐": [
+      ["from Data",-42.0]
+    ],
+    "Merged & gaps": [
+      [null,null,null,null,null,null],
+      [null,"across",null,null,null,null],
+      [null,null,null,null,null,null],
+      [null,"down",1.0,null,null,null],
+      [null,null,2.0,null,null,null],
+      [null,null,3.0,null,null,null],
+      [null,null,null,null,null,null],
+      [null,null,null,null,null,null],
+      [null,null,null,null,null,null],
+      [null,null,null,null,null,null],
+      [null,null,null,null,null,null],
+      [null,null,null,null,null,null],
+      [null,null,null,null,null,null],
+      [null,null,null,null,null,null],
+      [null,null,null,null,null,"after a gap"]
+    ]
+  }
+}

@@ -3,6 +3,9 @@
 ## Unreleased
 
 - Writing: a custom number format longer than 255 characters (Excel's limit) fails with `INVALID_INPUT`. Before, the file was written, and reading it back with overflow checks on panicked. Found by fuzzing.
+- **Changed (ods):** a time (`08:30`) is returned as text `HH:MM` or `HH:MM:SS`, as in the other formats, and one of 24 hours or more as a number of days. Before, it was the raw text `PT08H30M00S`.
+- xlsx from Google Sheets: a date with a time is returned to the full second. Before, it could be off by up to 0.43 seconds, because Google Sheets writes fewer digits.
+- Files downloaded from Google Sheets (xlsx, ods, csv) are part of the test suite ([#13](https://github.com/10eputzen/excel-rs/issues/13)).
 
 ## 0.5.2 – 2026-12-07
 
