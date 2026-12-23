@@ -4,19 +4,55 @@
 
 use excel_rs_core::{
     read_sheet as core_read, write_xlsx_json, CsvEncoding, CsvOptions, Error, Format, ReadOptions,
-    SheetSelector,
+    SheetSelector, Value,
 };
 use wasm_bindgen::prelude::*;
 
-/// Reads one sheet. `opts_json` is the serialized read options.
+/// About how much JSON text is handed over at a time.
+const CHUNK_BYTES: usize = 1 << 20;
+
+#[wasm_bindgen]
+extern "C" {
+    /// Object of the caller that takes the rows.
+    pub type RowSink;
+
+    /// Called with a JSON array of the next rows.
+    #[wasm_bindgen(method)]
+    fn rows(this: &RowSink, json: &str);
+}
+
+/// Reads one sheet. `opts_json` is the serialized read options. The rows go to
+/// `sink` in chunks, so their JSON text is never in memory as a whole; the
+/// result is a JSON object with the sheet names. After an error `sink` got nothing.
 #[wasm_bindgen(js_name = readSheet)]
-pub fn read_sheet(bytes: &[u8], opts_json: &str) -> Result<String, JsValue> {
+pub fn read_sheet(bytes: &[u8], opts_json: &str, sink: &RowSink) -> Result<String, JsValue> {
     let run = || -> Result<String, Error> {
         let opts = parse_read_options(opts_json)?;
         let data = core_read(bytes, &opts)?;
-        serde_json::to_string(&data).map_err(|e| Error::invalid(e.to_string()))
+        chunks(&data.rows, CHUNK_BYTES, |json| sink.rows(json))?;
+        let head = serde_json::json!({ "sheetNames": data.sheet_names, "sheet": data.sheet });
+        Ok(head.to_string())
     };
     run().map_err(|e| JsValue::from_str(&e.to_json()))
+}
+
+/// Serializes `rows` as JSON arrays of about `size` bytes each.
+fn chunks(rows: &[Vec<Value>], size: usize, mut send: impl FnMut(&str)) -> Result<(), Error> {
+    let mut json = Vec::new();
+    for row in rows {
+        json.push(if json.is_empty() { b'[' } else { b',' });
+        serde_json::to_writer(&mut json, row).map_err(|e| Error::invalid(e.to_string()))?;
+        if json.len() >= size {
+            json.push(b']');
+            send(std::str::from_utf8(&json).map_err(|e| Error::invalid(e.to_string()))?);
+            json.clear();
+        }
+    }
+    if !json.is_empty() {
+        json.push(b']');
+        send(std::str::from_utf8(&json).map_err(|e| Error::invalid(e.to_string()))?);
+    }
+    Ok(())
 }
 
 /// Writes an xlsx workbook from the serialized sheet list.
@@ -122,6 +158,22 @@ fn parse_csv_options(v: &serde_json::Value) -> Result<CsvOptions, Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn chunks_hold_every_row_once() {
+        let rows: Vec<_> = (0..5).map(|i| vec![Value::Number(i as f64)]).collect();
+        let sent = |rows: &[Vec<Value>], size| {
+            let mut out = Vec::new();
+            chunks(rows, size, |json| out.push(json.to_string())).unwrap();
+            out
+        };
+        assert_eq!(
+            sent(&rows, 10),
+            ["[[0.0],[1.0]", "[[2.0],[3.0]", "[[4.0]"].map(|s| format!("{s}]"))
+        );
+        assert_eq!(sent(&rows, 1000), ["[[0.0],[1.0],[2.0],[3.0],[4.0]]"]);
+        assert!(sent(&[], 10).is_empty());
+    }
 
     #[test]
     fn options() {

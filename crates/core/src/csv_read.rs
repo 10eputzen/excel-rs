@@ -1,3 +1,5 @@
+use std::borrow::Cow;
+
 use encoding_rs::{UTF_16BE, UTF_16LE, WINDOWS_1252};
 
 use crate::error::{Error, Result};
@@ -46,12 +48,18 @@ pub enum TextEncoding {
 /// Decodes a text file: UTF-8 with or without a byte order mark, UTF-16 with
 /// a byte order mark or recognised without one, else Windows-1252.
 pub fn decode_text(bytes: &[u8]) -> (String, TextEncoding) {
-    let decode = |e: &'static encoding_rs::Encoding, b: &[u8]| {
-        e.decode_without_bom_handling(b).0.into_owned()
-    };
+    let (text, encoding) = decode_auto(bytes);
+    (text.into_owned(), encoding)
+}
+
+/// Like [`decode_text`]; UTF-8 is not copied.
+fn decode_auto(bytes: &[u8]) -> (Cow<'_, str>, TextEncoding) {
+    fn decode<'a>(e: &'static encoding_rs::Encoding, b: &'a [u8]) -> Cow<'a, str> {
+        e.decode_without_bom_handling(b).0
+    }
     if let Some(rest) = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]) {
         return match std::str::from_utf8(rest) {
-            Ok(s) => (s.to_owned(), TextEncoding::Utf8Bom),
+            Ok(s) => (Cow::Borrowed(s), TextEncoding::Utf8Bom),
             Err(_) => (decode(WINDOWS_1252, rest), TextEncoding::Windows1252),
         };
     }
@@ -70,16 +78,16 @@ pub fn decode_text(bytes: &[u8]) -> (String, TextEncoding) {
         return (decode(encoding, bytes), found);
     }
     match std::str::from_utf8(bytes) {
-        Ok(s) => (s.to_owned(), TextEncoding::Utf8),
+        Ok(s) => (Cow::Borrowed(s), TextEncoding::Utf8),
         Err(_) => (decode(WINDOWS_1252, bytes), TextEncoding::Windows1252),
     }
 }
 
 /// Decodes bytes to text: strips BOMs, handles UTF-16 and falls back to
 /// Windows-1252 when the input is not valid UTF-8 (typical for Excel CSV).
-pub(crate) fn decode(bytes: &[u8], encoding: CsvEncoding) -> Result<String> {
+pub(crate) fn decode(bytes: &[u8], encoding: CsvEncoding) -> Result<Cow<'_, str>> {
     if encoding == CsvEncoding::Auto {
-        return Ok(decode_text(bytes).0);
+        return Ok(decode_auto(bytes).0);
     }
     utf8(
         bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bytes),
@@ -87,15 +95,13 @@ pub(crate) fn decode(bytes: &[u8], encoding: CsvEncoding) -> Result<String> {
     )
 }
 
-fn utf8(bytes: &[u8], encoding: CsvEncoding) -> Result<String> {
+fn utf8(bytes: &[u8], encoding: CsvEncoding) -> Result<Cow<'_, str>> {
     match encoding {
-        CsvEncoding::Windows1252 => Ok(WINDOWS_1252
-            .decode_without_bom_handling(bytes)
-            .0
-            .into_owned()),
-        CsvEncoding::Utf8 => String::from_utf8(bytes.to_vec())
+        CsvEncoding::Windows1252 => Ok(WINDOWS_1252.decode_without_bom_handling(bytes).0),
+        CsvEncoding::Utf8 => std::str::from_utf8(bytes)
+            .map(Cow::Borrowed)
             .map_err(|e| Error::corrupt(format!("invalid UTF-8: {e}"))),
-        CsvEncoding::Auto => Ok(decode_text(bytes).0),
+        CsvEncoding::Auto => Ok(decode_auto(bytes).0),
     }
 }
 
@@ -235,7 +241,7 @@ pub fn read_csv(
     let text = decode(bytes, opts.encoding)?;
     let (hint, text) = match sep_line(&text) {
         Some((delimiter, rest)) => (Some(delimiter), rest),
-        None => (None, text.as_str()),
+        None => (None, &*text),
     };
     let delimiter = opts
         .delimiter

@@ -95,7 +95,7 @@ readSheet(bytes, {
 });
 ```
 
-Invalid option values throw `INVALID_INPUT`. As a rule of thumb, one million cells take about a second and 150–250 MB of memory; set `maxCells` and `maxRows` to what your import really needs, especially in serverless functions with little memory. `maxCells` also bounds the shared strings of an xlsx workbook, so a small file with millions of tiny strings is rejected before it is parsed. The row and cell limits are enforced before the result is allocated: while reading for xlsx and xlsb, and by a scan of the raw records for xls and ods (whose parser loads all sheets at once, so there the limit applies to all sheets together). As a last line of defence the WebAssembly memory is capped at 2 GiB. After a call that grew the WebAssembly memory beyond 256 MiB, the module is reloaded so that the memory is released.
+Invalid option values throw `INVALID_INPUT`. As a rule of thumb, one million cells take about a second and 120–200 MB of memory; set `maxCells` and `maxRows` to what your import really needs, especially in serverless functions with little memory. `maxCells` also bounds the shared strings of an xlsx workbook, so a small file with millions of tiny strings is rejected before it is parsed. The row and cell limits are enforced before the result is allocated: while reading for xlsx and xlsb, and by a scan of the raw records for xls and ods (whose parser loads all sheets at once, so there the limit applies to all sheets together). As a last line of defence the WebAssembly memory is capped at 2 GiB. After a call that grew the WebAssembly memory beyond 256 MiB, the module is reloaded so that the memory is released.
 
 ### Reading without blocking
 
@@ -288,7 +288,7 @@ try {
 - Password-protected files are not supported (`CORRUPT_FILE`).
 - Numbers are written with 15 significant digits, like Excel keeps them.
 - No formulas, styles beyond the header row, images or charts when writing.
-- The whole file is held in memory.
+- The whole file and the rows of the sheet are held in memory; there is no row-by-row API. In a measurement with 1.9 million cells the reader itself needed about 80 MB (xlsx) and 95 MB (csv), the rest was the returned rows.
 - Google Sheets stores booleans as 1 and 0 in ods and error values as text in xlsx, and they are returned that way ([details](fixtures/google/SOURCES.md)). Its xlsx is the better choice for imports.
 
 ## Development
