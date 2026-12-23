@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.6.0 – 2026-12-23
 
 - Writing: a custom number format longer than 255 characters (Excel's limit) fails with `INVALID_INPUT`. Before, the file was written, and reading it back with overflow checks on panicked. Found by fuzzing.
 - **Changed (ods):** a time (`08:30`) is returned as text `HH:MM` or `HH:MM:SS`, as in the other formats, and one of 24 hours or more as a number of days. Before, it was the raw text `PT08H30M00S`.
