@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- xlsx, xlsb and ods files whose zip headers disagree about the modification time, or about where the sizes are stored, are read again. Before (since 0.5.1), they failed with `CORRUPT_FILE` ("header inconsistency detected"). Libraries such as write-excel-file produce them, some only now and then, when the clock ticks between two headers. Contradicting names, sizes and checksums are still rejected.
+- Rust: `align_zip_headers` does the same for programs that open files with calamine themselves.
+
 ## 0.6.0 – 2026-12-23
 
 - Writing: a custom number format longer than 255 characters (Excel's limit) fails with `INVALID_INPUT`. Before, the file was written, and reading it back with overflow checks on panicked. Found by fuzzing.

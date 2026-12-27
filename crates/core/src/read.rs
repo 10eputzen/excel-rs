@@ -9,6 +9,7 @@ use crate::csv_read::{read_csv, CsvOptions};
 use crate::detect::{detect, Format};
 use crate::error::{Error, ErrorCode, Result};
 use crate::value::{civil_to_unix_ms, parse_iso_datetime, parse_iso_duration, Value};
+use crate::zip_headers::align_zip_headers;
 
 /// Which worksheet to read.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -112,10 +113,16 @@ fn read_sheet_inner(bytes: &[u8], opts: &ReadOptions) -> Result<SheetData> {
                 rows,
             })
         }
-        Format::Xlsx => read_xlsx(bytes, opts),
-        Format::Xlsb => read_xlsb(bytes, opts),
+        Format::Xlsx => read_xlsx(&align_zip_headers(bytes)?, opts),
+        Format::Xlsb => read_xlsb(&align_zip_headers(bytes)?, opts),
         Format::Xls => from_workbook(Xls::new(Cursor::new(bytes)).map_err(Error::corrupt)?, opts),
-        Format::Ods => from_workbook(Ods::new(Cursor::new(bytes)).map_err(Error::corrupt)?, opts),
+        Format::Ods => {
+            let bytes = align_zip_headers(bytes)?;
+            from_workbook(
+                Ods::new(Cursor::new(&*bytes)).map_err(Error::corrupt)?,
+                opts,
+            )
+        }
     }
 }
 

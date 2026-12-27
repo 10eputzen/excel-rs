@@ -35,6 +35,7 @@ mod read;
 mod value;
 #[cfg(feature = "write")]
 mod write;
+mod zip_headers;
 
 pub use check::{check, Limits};
 pub use csv_read::{decode_text, detect_delimiter, CsvEncoding, CsvOptions, TextEncoding};
@@ -44,3 +45,4 @@ pub use read::{read_sheet, ReadOptions, SheetData, SheetSelector};
 pub use value::Value;
 #[cfg(feature = "write")]
 pub use write::write_xlsx_json;
+pub use zip_headers::align_zip_headers;
