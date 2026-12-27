@@ -24,12 +24,15 @@ Programs that read formats, formulas or several sheets with calamine themselves 
 
 ```rust
 use std::io::Cursor;
-use excel_rs_core::{check, detect, Limits};
+use excel_rs_core::{align_zip_headers, check, detect, Limits};
 
 let bytes = std::fs::read("data.xlsx")?;
 check(&bytes, detect(&bytes)?, &Limits::default())?;
+let bytes = align_zip_headers(&bytes)?.into_owned();
 let workbook = calamine::open_workbook_auto_from_rs(Cursor::new(bytes))?;
 ```
+
+`align_zip_headers` is optional. Some programs write zip headers that contradict each other in the modification time or the data descriptor flag; calamine rejects these files, although their content is unambiguous. The function settles these two fields and nothing else.
 
 The checks follow calamine's reader of the version this crate depends on, so use the same calamine version. They cover what calamine loads when a workbook is opened. A sheet of an xlsx or xlsb file can still claim a far-away cell: read it with `worksheet_cells_reader` and bound the extent yourself.
 
