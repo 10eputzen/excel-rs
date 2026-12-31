@@ -22,6 +22,9 @@ updates:
       # Types must match the oldest supported Node.js (engines: >=20).
       - dependency-name: "@types/node"
         update-types: ["version-update:semver-major"]
+      # fast-check 5 needs Node.js >=22.12, the tests also run on Node.js 20.
+      - dependency-name: fast-check
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: npm
     directory: /npm/bench
     schedule:
