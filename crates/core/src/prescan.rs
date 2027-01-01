@@ -370,7 +370,7 @@ fn xlsb_record_parts(zip: &mut zip::ZipArchive<Cursor<&[u8]>>) -> Vec<String> {
     loop {
         buf.clear();
         match reader.read_event_into(&mut buf) {
-            Ok(Event::Start(e)) if e.name().as_ref() == "Relationship" => {
+            Ok(Event::Start(e)) if e.local_name().as_ref() == "Relationship" => {
                 if let Ok(Some(target)) = raw_attr(&e, "Target") {
                     let path = format!("xl/{target}").to_ascii_lowercase();
                     if SHEET_DIRS.iter().any(|dir| path.starts_with(dir)) {

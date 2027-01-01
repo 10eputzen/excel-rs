@@ -177,6 +177,37 @@ fn xlsb_record_longer_than_its_part_under_other_names() {
     }
 }
 
+/// Since 0.41 calamine accepts relationships with a namespace prefix, so the
+/// check has to find the sheets behind them as well.
+#[test]
+fn xlsb_record_longer_than_its_part_with_prefixed_relationships() {
+    let record = [0x01, 0xFF, 0xFF, 0xFF, 0x7F, 0, 0, 0];
+    let src = fixture("reference-sheetjs.xlsb");
+    let rels_name = "xl/_rels/workbook.bin.rels";
+    let mut rels = String::new();
+    zip::ZipArchive::new(Cursor::new(&src[..]))
+        .unwrap()
+        .by_name(rels_name)
+        .unwrap()
+        .read_to_string(&mut rels)
+        .unwrap();
+    let rels = rels
+        .replace("<Relationship", "<p:Relationship")
+        .replace("</Relationship", "</p:Relationship")
+        .replace("xmlns=", "xmlns:p=");
+    let prefixed = replace_entry(&src, rels_name, rels.as_bytes());
+    assert!(read_sheet(&prefixed, &ReadOptions::default()).is_ok());
+
+    let bytes = replace_entry(&prefixed, "xl/worksheets/sheet1.bin", &record);
+    let err = read_sheet(&bytes, &ReadOptions::default()).unwrap_err();
+    assert_eq!(err.code, ErrorCode::CorruptFile);
+    assert!(
+        err.message.contains("longer than its part"),
+        "{}",
+        err.message
+    );
+}
+
 /// Copies a zip archive, renaming one entry and optionally replacing its content.
 fn rename_entry(archive: &[u8], from: &str, to: &str, content: Option<&[u8]>) -> Vec<u8> {
     let mut src = zip::ZipArchive::new(Cursor::new(archive)).unwrap();

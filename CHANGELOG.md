@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Reading uses calamine 0.41: more broken xls and xlsb files give an error instead of a panic, and number formats of old xls files (Excel 5/95) are read correctly.
+- xlsb: the check for records that claim a huge size also covers sheets whose relationships carry a namespace prefix, which calamine now accepts.
+
 ## 0.6.1 – 2026-12-27
 
 - xlsx, xlsb and ods files whose zip headers disagree about the modification time, or about where the sizes are stored, are read again. Before (since 0.5.1), they failed with `CORRUPT_FILE` ("header inconsistency detected"). Libraries such as write-excel-file produce them, some only now and then, when the clock ticks between two headers. Contradicting names, sizes and checksums are still rejected.
